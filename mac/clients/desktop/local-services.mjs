@@ -29,6 +29,10 @@ export const experiments = {
     agent_prompted_cookie_sync: true,
     sand_voice_call: false,
     sand_voice_resumption: false,
+    // Spotlight runs in an official window this client never opens. 1.4.0 dropped the platform
+    // check on its settings row, so this gate alone hides it; with the gate off the official main
+    // process also runs voice calls in the app window rather than the voice-host window.
+    sand_desktop_spotlight: false,
   },
   dynamicConfigs: {},
 };
@@ -53,6 +57,11 @@ const access = {
   proAndSuperGrokPlansGrantAccess: false,
   isUnified: false,
 };
+// The official idle voice call snapshot (1.4.0 voice-host mirror).
+const idleVoiceCall = () => ({
+  phase: 'idle', agentId: null, callId: null, startedAtMs: null, isMuted: false, isMicrophoneMissing: false,
+  activity: 'quiet', turns: [], nudges: [], failure: null, fault: null,
+});
 export function probeLocalMethod(trusted, declared, call, method) {
   return { ok: Boolean(trusted), value: Boolean(trusted && declared.has(method) && call?.supports(method)) };
 }
@@ -152,6 +161,8 @@ export async function createLocalServices(profile, window, { command, request, a
     getCursorSelectedTeam: () => ({ selectedTeamId: null, fallback: null }),
     listCursorTeamMemberships: () => [],
     listCursorTeamMembers: () => ({ members: [] }),
+    // The account menu asks on open; the official answer for a signed-in account without a team.
+    getCursorTeamInviteEligibility: () => ({ kind: 'ineligible', reason: 'no_team' }),
     getGrokBotInviteByEmailEligibility: () => "unknown",
     getCursorAvatar: () => null,
     getSandAccess: () => access,
@@ -239,6 +250,22 @@ export async function createLocalServices(profile, window, { command, request, a
     getGrokBotAutomationPurchase: () => null,
     // The official handler opens an internal developer window and does nothing in release builds.
     openBotDictationSettings: () => null,
+    // 1.4.0 reads. Each answer is what the official main process returns without a cloud
+    // service for it: X and messaging groups unsupported, the opted-out marketing identity
+    // (this client sets SAND_DISABLE_TELEMETRY), no Mac app icons (the official reader returns
+    // none off macOS), no canvas page access, and an idle voice-host mirror. Calls run in the
+    // app window, as the official client does while the Spotlight gate is off.
+    getGrokBotXStatus: () => ({ kind: 'unsupported' }),
+    listGrokBotMessagingTrustedGroups: () => ({ kind: 'hidden' }),
+    getCursorMarketingIdentity: () => ({ authId: auth.authId, identity: { workspace: 'none' } }),
+    getMacAppIcons: () => ({}),
+    // The official avatar-clip cache accepts up to 100 objects per request; without roster photo
+    // access the renderer never shows a clip.
+    prefetchAvatarClips: ({ objects } = {}) => ({ accepted: Array.isArray(objects) ? objects.slice(0, 100) : [] }),
+    readCanvasPageAccess: () => null,
+    setCustomerViewMode: () => null,
+    getVoiceCallEngine: () => 'window',
+    getVoiceCallHostMirror: () => ({ snapshot: idleVoiceCall(), elapsedMs: 0 }),
     listCursorTeamGroups: () => [],
     getLocalToolActionGrant: () => ({ granted: false }),
     readDeviceToolPermission: () => 'unavailable',

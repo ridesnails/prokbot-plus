@@ -5,7 +5,7 @@ import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
 import { createGateway } from '../clients/desktop/gateway.mjs';
-import { createLocalServices, desktopEdges, probeLocalMethod } from '../clients/desktop/local-services.mjs';
+import { createLocalServices, desktopEdges, experiments, probeLocalMethod } from '../clients/desktop/local-services.mjs';
 import { subscribe } from '../clients/desktop/streams.mjs';
 
 const turn = () => new Promise(resolve => setImmediate(resolve));
@@ -75,8 +75,29 @@ test('desktop IPC probes require a trusted window, a declaration and an installe
   assert.equal(await call('openBotDictationSettings'), null);
   for (const passive of ['reportComputerControl', 'reportInfoPaneToggled', 'reportTasksPanelOpened', 'reportTaskOpened'])
     assert.equal(await call(passive, {}), null, passive);
+  // 1.4.0 main-edge reads answer with the official values for a client without the cloud service.
+  assert.deepEqual(await call('getGrokBotXStatus', { agentId: 'a' }), { kind: 'unsupported' });
+  assert.deepEqual(await call('listGrokBotMessagingTrustedGroups'), { kind: 'hidden' });
+  assert.deepEqual(await call('getCursorMarketingIdentity'), { authId: 'grokbot-local-workspace', identity: { workspace: 'none' } });
+  assert.deepEqual(await call('getMacAppIcons'), {});
+  const clips = Array.from({ length: 101 }, (_, index) => ({ key: index.toString(16).padStart(32, '0'), variant: 'gif-128' }));
+  assert.deepEqual(await call('prefetchAvatarClips', { objects: clips }), { accepted: clips.slice(0, 100) });
+  assert.deepEqual(await call('prefetchAvatarClips', {}), { accepted: [] });
+  assert.equal(await call('readCanvasPageAccess', { locator: { canvasId: 'c' } }), null);
+  assert.equal(await call('setCustomerViewMode', { mode: 'off' }), null);
+  assert.equal(await call('getVoiceCallEngine'), 'window');
+  assert.deepEqual(await call('getCursorTeamInviteEligibility'), { kind: 'ineligible', reason: 'no_team' });
+  const mirror = await call('getVoiceCallHostMirror');
+  assert.deepEqual(mirror, { elapsedMs: 0, snapshot: { phase: 'idle', agentId: null, callId: null, startedAtMs: null,
+    isMuted: false, isMicrophoneMissing: false, activity: 'quiet', turns: [], nudges: [], failure: null, fault: null } });
+  mirror.snapshot.turns.push('changed');
+  assert.deepEqual((await call('getVoiceCallHostMirror')).snapshot.turns, [], 'each mirror read is a fresh idle snapshot');
+  // Spotlight stays off: its settings row stays hidden and the official engine choice is the app window.
+  assert.equal(experiments.featureGates.sand_desktop_spotlight, false);
   // Cloud-only actions stay unimplemented so the renderer shows its own failure.
-  for (const cloud of ['openGrokBotAddToX', 'uploadPluginZip', 'startPluginMcpConnectorSignIn', 'setGrokBotAutomationPurchase'])
+  for (const cloud of ['openGrokBotAddToX', 'uploadPluginZip', 'startPluginMcpConnectorSignIn', 'setGrokBotAutomationPurchase',
+    'addGrokBotToX', 'deleteTeamBotAutomation', 'dismissGrokBotAgentSharedSection', 'dialVoiceCallHost', 'commandVoiceCallHost',
+    'watchVoiceCallHostLevels'])
     await assert.rejects(call(cloud, {}), /does not implement/, cloud);
 });
 
@@ -90,6 +111,16 @@ test('desktop edges keep inline panel and Spotlight declarations out of the main
     assert.deepEqual([...others].map(([edge, names]) => [edge, [...names]]),
       [['desktop-mount', ['mount', 'notePointerRegion']], ['spotlight', ['readSettings', 'setEnabled']]], helper);
   }
+});
+
+test('a 1.4.0 voice-host edge that spreads shared groups and repeats main reads leaves them on the main edge', () => {
+  const preload = 'Zn={getThemeState:t().noArgs},nt={getLanguageState:t().noArgs};'
+    + 'M=ge("main",{methods:{...Zn,...nt,getCursorStorageAllowed:t().noArgs,getVoiceCallEngine:t().noArgs}}),'
+    + 'V=ge("voice-host",{methods:{...Zn,...nt,getCursorStorageAllowed:t().noArgs,noteReady:i().noArgs,publishElapsed:i().args({elapsedMs:R()})}});';
+  const { main, others } = desktopEdges(preload);
+  assert.deepEqual([...main].sort(), ['getCursorStorageAllowed', 'getLanguageState', 'getThemeState', 'getVoiceCallEngine']);
+  assert.deepEqual([...others].map(([edge, names]) => [edge, [...names]]),
+    [['voice-host', ['getCursorStorageAllowed', 'noteReady', 'publishElapsed']]]);
 });
 
 test('desktop coordinator deduplicates in-flight IDs per port and cancellation wins over a late success', async t => {

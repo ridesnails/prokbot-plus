@@ -17,7 +17,7 @@ const official = {
   ios: 'https://apps.apple.com/us/app/grok-bot/id6794501026',
 };
 // Releases last confirmed on real machines; a newer pin says it is untested until then.
-const tested = { linux: '1.3.0', mac: '1.3.0', macIntel: '1.3.0', ios: '1.28.0' };
+const tested = { linux: '1.4.0', mac: '1.3.0', macIntel: '1.3.0', ios: '1.28.0' };
 
 export async function readVersions() {
   const [snap, mac, macIntel, linux, linuxArm64, ios, android, host] = await Promise.all(['ci/official-snapshot.json',
