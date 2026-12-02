@@ -31,7 +31,8 @@ export const experiments = {
     sand_voice_resumption: false,
     // Spotlight runs in an official window this client never opens. 1.4.0 dropped the platform
     // check on its settings row, so this gate alone hides it; with the gate off the official main
-    // process also runs voice calls in the app window rather than the voice-host window.
+    // process also runs voice calls in the app window rather than the voice-host window. 1.6.0
+    // adds a Spotlight card to the Mac sidebar under the same gate.
     sand_desktop_spotlight: false,
   },
   dynamicConfigs: {},
@@ -163,6 +164,9 @@ export async function createLocalServices(profile, window, { command, request, a
     listCursorTeamMembers: () => ({ members: [] }),
     // The account menu asks on open; the official answer for a signed-in account without a team.
     getCursorTeamInviteEligibility: () => ({ kind: 'ineligible', reason: 'no_team' }),
+    // 1.6.0 settings ask on open. The official client asks the cloud service for a signed-in
+    // account; its answer without one is ineligible, so no personal plan invite is offered.
+    getCursorPersonalPlanInviteEligibility: () => ({ kind: 'ineligible' }),
     getGrokBotInviteByEmailEligibility: () => "unknown",
     getCursorAvatar: () => null,
     getSandAccess: () => access,

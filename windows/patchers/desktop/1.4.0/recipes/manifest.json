@@ -1,0 +1,167 @@
+{
+  "schema": "grokbot-desktop-recipes/v1",
+  "files": [
+    {
+      "path": "dist/electron-main/local-browser.cjs",
+      "source": "dist/electron-main/main-app.cjs",
+      "newFile": true,
+      "recipe": "000.gbp.gz",
+      "sha256": "fa4f4ec320e668c643dd62149e90b3b9f0d2c2bbd809d12af41b517e490ba94c",
+      "targetBytes": 3798989,
+      "addedBytes": 120
+    },
+    {
+      "path": "dist/electron-main/local-shared.cjs",
+      "source": "dist/electron-main/main-core.cjs",
+      "newFile": true,
+      "recipe": "001.gbp.gz",
+      "sha256": "75e82eb739df4744306a24e078c666a0a984fe9032b08d015313e8c7a9d7c364",
+      "targetBytes": 1377497,
+      "addedBytes": 37
+    },
+    {
+      "path": "dist/local-exec-daemon/main.cjs",
+      "source": "dist/local-exec-daemon/main.cjs",
+      "newFile": false,
+      "recipe": "002.gbp.gz",
+      "sha256": "e452ae6229ff46e2ccf37e3ff540f21fcaaec5bb76086339859f01ed1c9c607f",
+      "targetBytes": 3656495,
+      "addedBytes": 143
+    },
+    {
+      "path": "dist/node-agent-coordinator/local-browser.cjs",
+      "source": "dist/node-agent-coordinator/main.cjs",
+      "newFile": true,
+      "recipe": "003.gbp.gz",
+      "sha256": "0a31d4bf7b14b7bf44c3cf2297040e21aef4504119e73c3f27c2b4503e08476a",
+      "targetBytes": 1601689,
+      "addedBytes": 150
+    },
+    {
+      "path": "dist/renderer/assets/chunk-bot-store-files-library-Gh8Zee_O.js",
+      "source": "dist/renderer/assets/chunk-bot-store-files-library-Gh8Zee_O.js",
+      "newFile": false,
+      "recipe": "004.gbp.gz",
+      "sha256": "0315d52870c144524cb210f8fc707bb74aa85fddec0db439a167deb0d399f688",
+      "targetBytes": 11158,
+      "addedBytes": 1296
+    },
+    {
+      "path": "dist/renderer/assets/chunk-general-pane-BLUmA-gl.js",
+      "source": "dist/renderer/assets/chunk-general-pane-BLUmA-gl.js",
+      "newFile": false,
+      "recipe": "005.gbp.gz",
+      "sha256": "b8796af006b3f8e62bc9d38dc10d9c38f044cd95fa82456f4fce1db6146e2a2d",
+      "targetBytes": 155334,
+      "addedBytes": 17830
+    },
+    {
+      "path": "dist/renderer/assets/chunk-marketplace-browse-model-JwTFzQIp.js",
+      "source": "dist/renderer/assets/chunk-marketplace-browse-model-JwTFzQIp.js",
+      "newFile": false,
+      "recipe": "006.gbp.gz",
+      "sha256": "684370187cb7c33f94897fb2762352864efbf620477c87b5fa7d1147f3b3032c",
+      "targetBytes": 4479,
+      "addedBytes": 51
+    },
+    {
+      "path": "dist/renderer/assets/chunk-plugin-detail-sharepoint-write-LeB8kHqb.js",
+      "source": "dist/renderer/assets/chunk-plugin-detail-sharepoint-write-LeB8kHqb.js",
+      "newFile": false,
+      "recipe": "007.gbp.gz",
+      "sha256": "3709d38f1afffbcd1cedb81bc35ac88605e699f721a18719bf614ebf4b43e513",
+      "targetBytes": 37257,
+      "addedBytes": 98
+    },
+    {
+      "path": "dist/renderer/assets/chunk-plugin-detail-view-3bJa8EK_.js",
+      "source": "dist/renderer/assets/chunk-plugin-detail-view-3bJa8EK_.js",
+      "newFile": false,
+      "recipe": "008.gbp.gz",
+      "sha256": "01ba478af85404e10c12b084d0f6a1c2bbdbc1baa69760599f1665b1ab811cc5",
+      "targetBytes": 110482,
+      "addedBytes": 83
+    },
+    {
+      "path": "dist/renderer/assets/chunk-sentry-sdk-ChdXfIds.js",
+      "source": "dist/renderer/assets/chunk-sentry-sdk-ChdXfIds.js",
+      "newFile": false,
+      "recipe": "009.gbp.gz",
+      "sha256": "7db71bb08602b1c3a19dce3c9f9dfacc08d719f42b69a206ffce671e1c23c0d3",
+      "targetBytes": 131,
+      "addedBytes": 131
+    },
+    {
+      "path": "dist/renderer/assets/chunk-view-BKm9IzUW.js",
+      "source": "dist/renderer/assets/chunk-view-BKm9IzUW.js",
+      "newFile": false,
+      "recipe": "010.gbp.gz",
+      "sha256": "14dab11cf51d840c322324e78dd56b1524aea5d687a5d616740ba2b7e2edbbe3",
+      "targetBytes": 170451,
+      "addedBytes": 34
+    },
+    {
+      "path": "dist/renderer/assets/chunk-view-BQtVyhfq.js",
+      "source": "dist/renderer/assets/chunk-view-BQtVyhfq.js",
+      "newFile": false,
+      "recipe": "011.gbp.gz",
+      "sha256": "5e608031e5254218ba55618becad4654bb0c36a9bbed75d3b844a1c0e830cbf7",
+      "targetBytes": 10247,
+      "addedBytes": 955
+    },
+    {
+      "path": "dist/renderer/assets/chunk-view-CmCPy2zZ.js",
+      "source": "dist/renderer/assets/chunk-view-CmCPy2zZ.js",
+      "newFile": false,
+      "recipe": "012.gbp.gz",
+      "sha256": "65a4cd1d3d7df1566f99f86570c48f863bef039fc0ed3d85284d4af4f56ad04b",
+      "targetBytes": 69851,
+      "addedBytes": 705
+    },
+    {
+      "path": "dist/renderer/assets/grok-local-i18n.js",
+      "source": null,
+      "newFile": true,
+      "recipe": "013.gbp.gz",
+      "sha256": "305d9bf3ef451d746810507d63a30ddcac07b1afd3adacdb794afc76c35be513",
+      "targetBytes": 478,
+      "addedBytes": 478
+    },
+    {
+      "path": "dist/renderer/assets/index.eager-app-xF_VC9qy.js",
+      "source": "dist/renderer/assets/index.eager-app-xF_VC9qy.js",
+      "newFile": false,
+      "recipe": "014.gbp.gz",
+      "sha256": "ac9cb8f7b152abbf58166c22da67754430724924dc7f877fb2a49c46262ba02b",
+      "targetBytes": 3506397,
+      "addedBytes": 3145
+    },
+    {
+      "path": "dist/renderer/assets/index.eager-common-B1NUW-pF.js",
+      "source": "dist/renderer/assets/index.eager-common-B1NUW-pF.js",
+      "newFile": false,
+      "recipe": "015.gbp.gz",
+      "sha256": "31c3ec1fbf904078cfd4d7ee038b568677e677f72b436015603c50aa55a708b3",
+      "targetBytes": 883629,
+      "addedBytes": 1779
+    },
+    {
+      "path": "dist/renderer/assets/index.eager-platform-CFVs1KnS.js",
+      "source": "dist/renderer/assets/index.eager-platform-CFVs1KnS.js",
+      "newFile": false,
+      "recipe": "016.gbp.gz",
+      "sha256": "789759a95fe9469b5f41213b95ac8a7feaeab7b90b0709abf54f67e601e6e1fb",
+      "targetBytes": 3132422,
+      "addedBytes": 40
+    },
+    {
+      "path": "dist/renderer/index.html",
+      "source": "dist/renderer/index.html",
+      "newFile": false,
+      "recipe": "017.gbp.gz",
+      "sha256": "bec5b7d96eed9467ab5db629a2447045bc38a5c7f43e7caba19ca1115f2215a8",
+      "targetBytes": 9624,
+      "addedBytes": 0
+    }
+  ]
+}

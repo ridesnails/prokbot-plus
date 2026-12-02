@@ -38,7 +38,10 @@ if (args.includes('--help')) {
 省略 --source 时自动下载并校验 ${recommended}（或 --version 指定的版本）Windows x64 原版。默认输出到 windows/output/。`);
   process.exit(0);
 }
-if (process.platform !== 'win32') throw new Error('Windows 客户端需要在 Windows 上生成。');
+// --verify-only stops after checking the original and replaying the recipes, which
+// does not depend on Windows, so releases can be checked on Linux and macOS too.
+if (process.platform !== 'win32' && !args.includes('--verify-only'))
+  throw new Error('Windows 客户端需要在 Windows 上生成（其他系统上只能用 --verify-only 校验）。');
 const startedAt = performance.now();
 const outputRoot = path.resolve(arg('--output') ?? path.join(windowsRoot, 'output'));
 const appOutput = path.join(outputRoot, APP);

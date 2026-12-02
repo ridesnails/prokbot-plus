@@ -6,11 +6,11 @@
 
 <p>
 <!-- client-badges:start -->
-  <a href="#client-versions"><img alt="Windows official 1.4.0 x64" src="https://img.shields.io/badge/Windows%20official-1.4.0%20x64-0078D4?logo=windows&logoColor=white"></a>
-  <a href="#client-versions"><img alt="Windows patch accepts 1.4.0 x64 (recommended), 1.3.0, 1.2.3, 1.1.0, 0.71.2" src="https://img.shields.io/badge/Windows%20patch%20accepts-1.4.0%20x64%20(recommended)%2C%201.3.0%2C%201.2.3%2C%201.1.0%2C%200.71.2-237E55?logo=windows&logoColor=white"></a>
-  <a href="#client-versions"><img alt="Linux official 1.4.0 x64 / ARM64" src="https://img.shields.io/badge/Linux%20official-1.4.0%20x64%20%2F%20ARM64-237E55?logo=linux&logoColor=white"></a>
-  <a href="#client-versions"><img alt="macOS official 1.4.0 ARM64 / Intel" src="https://img.shields.io/badge/macOS%20official-1.4.0%20ARM64%20%2F%20Intel-111111?logo=apple&logoColor=white"></a>
-  <a href="#client-versions"><img alt="iOS official 1.28.0" src="https://img.shields.io/badge/iOS%20official-1.28.0-111111?logo=apple&logoColor=white"></a>
+  <a href="#client-versions"><img alt="Windows official 1.6.0 x64" src="https://img.shields.io/badge/Windows%20official-1.6.0%20x64-0078D4?logo=windows&logoColor=white"></a>
+  <a href="#client-versions"><img alt="Windows patch accepts 1.6.0 x64 (recommended), 1.4.0, 1.3.0, 1.2.3, 1.1.0, 0.71.2" src="https://img.shields.io/badge/Windows%20patch%20accepts-1.6.0%20x64%20(recommended)%2C%201.4.0%2C%201.3.0%2C%201.2.3%2C%201.1.0%2C%200.71.2-237E55?logo=windows&logoColor=white"></a>
+  <a href="#client-versions"><img alt="Linux official 1.6.0 x64 / ARM64" src="https://img.shields.io/badge/Linux%20official-1.6.0%20x64%20%2F%20ARM64-237E55?logo=linux&logoColor=white"></a>
+  <a href="#client-versions"><img alt="macOS official 1.6.0 ARM64 / Intel" src="https://img.shields.io/badge/macOS%20official-1.6.0%20ARM64%20%2F%20Intel-111111?logo=apple&logoColor=white"></a>
+  <a href="#client-versions"><img alt="iOS official 1.29.0" src="https://img.shields.io/badge/iOS%20official-1.29.0-111111?logo=apple&logoColor=white"></a>
   <a href="#client-versions"><img alt="Android shell 1.1.0" src="https://img.shields.io/badge/Unofficial%20Android-1.1.0-237E55?logo=android&logoColor=white"></a>
   <a href="#client-versions"><img alt="Web client 1.1.0" src="https://img.shields.io/badge/Web%20client-1.1.0-237E55?logo=googlechrome&logoColor=white"></a>
 <!-- client-badges:end -->
@@ -80,15 +80,15 @@ You also need a model API with tool calling (and image input, if the Bot should 
 
 <a id="client-versions"></a>
 <!-- client-versions:start -->
-**Which official version should I download?** The one in the right column; the patches accept only those versions. Where two versions are listed, use the recommended newer one first and switch to the older one only if it does not work. The left column is the latest official release (checked 2026-12-01); when it is newer, wait until this project supports it.
+**Which official version should I download?** The one in the right column; the patches accept only those versions. Where two versions are listed, use the recommended newer one first and switch to the older one only if it does not work. The left column is the latest official release (checked 2026-12-03); when it is newer, wait until this project supports it.
 
 | Platform | Latest official | Version this project needs |
 | --- | --- | --- |
-| Windows x64 | [1.4.0](https://api2.cursor.sh/updates/api/download/stable/win32-x64-user/sand) | **1.4.0** (recommended); 1.3.0, 1.2.3, 1.1.0, 0.71.2 if it does not work |
-| Linux x64 / ARM64 | [1.4.0](https://api2.cursor.sh/updates/api/download/stable/linux-x64/sand) | 1.4.0 (.deb archive; tested on Ubuntu 24.04 x64 in a container with a virtual display; native desktops and ARM64 untested) |
-| macOS ARM64 | [1.4.0](https://api2.cursor.sh/updates/api/download/stable/darwin-arm64/sand) | 1.4.0 (1.4.0 not tested on a Mac; 1.3.0 was tested working on an Apple Silicon Mac) |
-| macOS Intel (x64) | [1.4.0](https://api2.cursor.sh/updates/api/download/stable/darwin-x64/sand) | 1.4.0 (1.4.0 not tested on a Mac; 1.3.0 was tested working on an Intel Mac) |
-| iOS | [1.28.0](https://apps.apple.com/us/app/grok-bot/id6794501026) | 1.28.0 (build 29649; tested working on an iPhone with 1.28.0) |
+| Windows x64 | [1.6.0](https://api2.cursor.sh/updates/api/download/stable/win32-x64-user/sand) | **1.6.0** (recommended); 1.4.0, 1.3.0, 1.2.3, 1.1.0, 0.71.2 if it does not work |
+| Linux x64 / ARM64 | [1.6.0](https://api2.cursor.sh/updates/api/download/stable/linux-x64/sand) | 1.6.0 (.deb archive; tested on Ubuntu 24.04 x64 in a container with a virtual display; native desktops and ARM64 untested) |
+| macOS ARM64 | [1.6.0](https://api2.cursor.sh/updates/api/download/stable/darwin-arm64/sand) | 1.6.0 (1.6.0 not tested on a Mac; 1.3.0 was tested working on an Apple Silicon Mac) |
+| macOS Intel (x64) | [1.6.0](https://api2.cursor.sh/updates/api/download/stable/darwin-x64/sand) | 1.6.0 (1.6.0 not tested on a Mac; 1.3.0 was tested working on an Intel Mac) |
+| iOS | [1.29.0](https://apps.apple.com/us/app/grok-bot/id6794501026) (not supported by this patch) | 1.28.0 (build 29649; tested working on an iPhone with 1.28.0) |
 | Android 9+ (unofficial) | Does not use the official Android app | App **1.1.0** (build 10100), interface taken from the Windows **1.1.0** installer (recommended; 0.71.2 if it does not work) |
 | Web client (browser, unofficial) | Nothing to install | Interface taken from the Windows **1.1.0** installer (recommended; 0.71.2 if it does not work), built once and uploaded to your Host |
 | Linux server | n/a | Host `d0a4baa`; Bot computer `9d2ac1b` (x86_64) |
@@ -98,11 +98,11 @@ ProkBot Plus has its own version numbers; see the [latest release](https://githu
 
 | Client | Requirements | Notes |
 | --- | --- | --- |
-| Windows | Windows 10 / 11 x64 | New in Plus. Portable version or installer, no administrator rights needed. The Bot can run commands on your PC and asks you first. Tested on Windows 11 (1.2.3 and earlier; 1.3.0 and 1.4.0 not yet tested). |
-| Linux | Linux x64 / ARM64 desktop | New in Plus. Portable folder, `.tar.gz` and per-user install script, no root needed. Supports Tailcat, local commands and Codex; no local mouse/keyboard GUI control. 1.4.0 and 1.3.0 x64 were tested on Ubuntu 24.04 in a container with a virtual display, and 1.2.3 on Ubuntu 22.04 x64 under WSL2; native Linux desktops and ARM64 are untested. |
+| Windows | Windows 10 / 11 x64 | New in Plus. Portable version or installer, no administrator rights needed. The Bot can run commands on your PC and asks you first. Tested on Windows 11 (1.2.3 and earlier; 1.3.0 and later not yet tested). |
+| Linux | Linux x64 / ARM64 desktop | New in Plus. Portable folder, `.tar.gz` and per-user install script, no root needed. Supports Tailcat, local commands and Codex; no local mouse/keyboard GUI control. 1.6.0, 1.4.0 and 1.3.0 x64 were tested on Ubuntu 24.04 in a container with a virtual display, and 1.2.3 on Ubuntu 22.04 x64 under WSL2; native Linux desktops and ARM64 are untested. |
 | Android | Android 9+, system WebView 89+ | Our own app, not the official Android app. Tested on Android 15 / 16 emulators, not on a real phone. |
 | Web client | Current Chrome, Edge, Firefox or Safari | Served by your Host and adapts to phones, tablets and computers; sign in with a pairing code. It works with the Bot's computer only, never your own device. |
-| Mac | Apple Silicon or Intel | Supports official 1.4.0 on both Apple Silicon and Intel Macs (1.4.0 has passed only the offline checks and has not been tested on a Mac yet; 1.3.0 was live-tested on both Apple Silicon and Intel Macs and is available in the ProkBot Plus v1.19.1 Mac package; if you still need 1.2.3, use the v1.15.0 Mac package). |
+| Mac | Apple Silicon or Intel | Supports official 1.6.0 on both Apple Silicon and Intel Macs (1.6.0 has passed only the offline checks and has not been tested on a Mac yet; 1.3.0 was live-tested on both Apple Silicon and Intel Macs and is available in the ProkBot Plus v1.19.1 Mac package; use v1.20.0 for 1.4.0 and v1.15.0 for 1.2.3). |
 | iPhone / iPad | Your own decrypted IPA and signing certificate | Supports official 1.28.0 (build 29649, recommended), with 1.27.0, 1.26.0 and 1.16.0 fallbacks. The contributor live-tested pairing, chat, attachments, home-list scrolling and the realtime voice toggle with 1.28.0 on an iPhone; 1.27.0 was live-tested on an iPad for upgrading, pairing, chat, attachments and App Intents. |
 
 <a id="android-client"></a><a id="web-client"></a>

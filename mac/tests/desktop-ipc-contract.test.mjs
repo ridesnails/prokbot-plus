@@ -87,6 +87,7 @@ test('desktop IPC probes require a trusted window, a declaration and an installe
   assert.equal(await call('setCustomerViewMode', { mode: 'off' }), null);
   assert.equal(await call('getVoiceCallEngine'), 'window');
   assert.deepEqual(await call('getCursorTeamInviteEligibility'), { kind: 'ineligible', reason: 'no_team' });
+  assert.deepEqual(await call('getCursorPersonalPlanInviteEligibility'), { kind: 'ineligible' });
   const mirror = await call('getVoiceCallHostMirror');
   assert.deepEqual(mirror, { elapsedMs: 0, snapshot: { phase: 'idle', agentId: null, callId: null, startedAtMs: null,
     isMuted: false, isMicrophoneMissing: false, activity: 'quiet', turns: [], nudges: [], failure: null, fault: null } });
@@ -94,11 +95,25 @@ test('desktop IPC probes require a trusted window, a declaration and an installe
   assert.deepEqual((await call('getVoiceCallHostMirror')).snapshot.turns, [], 'each mirror read is a fresh idle snapshot');
   // Spotlight stays off: its settings row stays hidden and the official engine choice is the app window.
   assert.equal(experiments.featureGates.sand_desktop_spotlight, false);
-  // Cloud-only actions stay unimplemented so the renderer shows its own failure.
+  // Cloud-only actions stay unimplemented so the renderer shows its own failure. 1.6.0 adds
+  // redeploying a published cloud app, which needs an app the cloud service published.
   for (const cloud of ['openGrokBotAddToX', 'uploadPluginZip', 'startPluginMcpConnectorSignIn', 'setGrokBotAutomationPurchase',
     'addGrokBotToX', 'deleteTeamBotAutomation', 'dismissGrokBotAgentSharedSection', 'dialVoiceCallHost', 'commandVoiceCallHost',
-    'watchVoiceCallHostLevels'])
+    'watchVoiceCallHostLevels', 'redeployCloudAgentPublishApp', 'getCloudAgentPublishStatus'])
     await assert.rejects(call(cloud, {}), /does not implement/, cloud);
+});
+
+test('1.6.0 Spotlight additions stay on the Spotlight edge, which this client never opens', () => {
+  const preload = 'Fc={getThemeState:t().noArgs};'
+    + 'M=ge("main",{methods:{...Fc,redeployCloudAgentPublishApp:t().args({agentId:p(),slug:p()})}}),'
+    + 'S=ge("spotlight",{methods:{readSettings:t().noArgs,addDesktopShortcut:t().noArgs,open:i().noArgs,'
+    + 'reportSidebarCardAction:t().args({action:H("a sidebar card action",Ys)}),requestDismiss:i().args({trigger:H("a dismiss trigger",Ks)})}});';
+  const { main, others } = desktopEdges(preload);
+  assert.deepEqual([...main].sort(), ['getThemeState', 'redeployCloudAgentPublishApp']);
+  assert.deepEqual([...others].map(([edge, names]) => [edge, [...names]]),
+    [['spotlight', ['readSettings', 'addDesktopShortcut', 'open', 'reportSidebarCardAction', 'requestDismiss']]]);
+  // The Spotlight card in the sidebar renders only with the Spotlight gate on.
+  assert.equal(experiments.featureGates.sand_desktop_spotlight, false);
 });
 
 test('desktop edges keep inline panel and Spotlight declarations out of the main edge in either minified style', () => {

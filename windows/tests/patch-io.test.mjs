@@ -96,15 +96,18 @@ test('output guards include junctions, absent descendants and each final artifac
   assert.deepEqual(await readdir(source), ['keep']);
 });
 
-test('the Windows CLI leaves rejected explicit inputs and output directories untouched', { skip: process.platform !== 'win32' }, async t => {
+test('the Windows CLI leaves rejected explicit inputs and output directories untouched', async t => {
   const root = await disposable(t), source = path.join(root, 'input'), resources = path.join(source, 'resources');
   await mkdir(resources, { recursive: true });
   const exe = path.join(source, 'Grok Bot.exe'), asar = path.join(resources, 'app.asar');
   await writeFile(exe, 'synthetic exe'); await writeFile(asar, 'synthetic archive');
   const cli = fileURLToPath(new URL('../patchers/desktop/patch.mjs', import.meta.url));
+  const windows = process.platform === 'win32';
   for (const input of [source, exe]) {
+    // Building needs Windows; --verify-only reaches the same input check on every system.
     for (const extra of [[], ['--verify-only']]) {
-      await assert.rejects(promisify(execFile)(process.execPath, [cli, '--source', input, '--output', path.join(source, 'output'), ...extra], { windowsHide: true }), error => error.code === 1 && /摘要不匹配/.test(error.stderr));
+      const expected = windows || extra.length ? /摘要不匹配/ : /需要在 Windows 上生成/;
+      await assert.rejects(promisify(execFile)(process.execPath, [cli, '--source', input, '--output', path.join(source, 'output'), ...extra], { windowsHide: true }), error => error.code === 1 && expected.test(error.stderr));
     }
   }
   assert.deepEqual((await readdir(source)).sort(), ['Grok Bot.exe', 'resources']);
