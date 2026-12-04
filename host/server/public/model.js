@@ -388,7 +388,7 @@ export function createModelPage({ api, toast, busy, refresh }) {
       summarize.disabled = Boolean(bot.missing || bot.isRunning || bot.isGroup);
       summarize.onclick = () => busy(summarize, async () => {
         if (!await confirmAction({ title: t('压缩“{0}”的上下文？', bot.name),
-          message: t('将使用此 Bot 当前路由的模型生成摘要。原始对话会保留，并会消耗模型 Token。'),
+          message: t('将使用此 Bot 当前路由的模型生成摘要。原始对话会保留，并会消耗模型 Token。也可以在这个 Bot 的私聊里单独发送 /compact。'),
           action: t('开始压缩'), danger: false })) return;
         const result = await api(`/admin/api/agents/${encodeURIComponent(bot.id)}/summarize`, { method: 'POST' });
         toast(result.message ?? t('上下文已压缩'));

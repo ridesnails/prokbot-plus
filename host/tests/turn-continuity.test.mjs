@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtemp, writeFile, rm } from 'node:fs/promises';
+import { mkdtemp, readFile, writeFile, rm } from 'node:fs/promises';
 import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -431,6 +431,15 @@ test('wrapCreateTurnAgentComposition + wrapAnysphereAgent enable empty-response 
 
   // Group chat member turn -> disabled.
   assert.equal(userComp.buildAgentForRun({}, {}, { isSilenceAllowed: false, isGroupMemberTurn: true }).config.featureFlags.enableEmptyResponseRetry, false);
+
+  // Voice-call turn answers in plain text for speech -> disabled; other sources keep the retry.
+  let source = 'voice-call';
+  const voiceComp = createComposition({ isSubagentRunner: false, activeTurnRequestSource: () => source });
+  assert.equal(voiceComp.buildAgentForRun({}, {}, { isSilenceAllowed: false, isGroupMemberTurn: false }).config.featureFlags.enableEmptyResponseRetry, false);
+  source = 'turn';
+  assert.equal(voiceComp.buildAgentForRun({}, {}, { isSilenceAllowed: false, isGroupMemberTurn: false }).config.featureFlags.enableEmptyResponseRetry, true);
+  const throwingComp = createComposition({ isSubagentRunner: false, activeTurnRequestSource: () => { throw new Error('not started'); } });
+  assert.equal(throwingComp.buildAgentForRun({}, {}, { isSilenceAllowed: false, isGroupMemberTurn: false }).config.featureFlags.enableEmptyResponseRetry, true);
 
   // Explicit caller flag is respected.
   assert.equal(userComp.buildAgentForRun({}, {}, { explicit: false }).config.featureFlags.enableEmptyResponseRetry, false);
@@ -937,4 +946,16 @@ test('pinned d0a4baa Host core installs turn-continuity wrappers cleanly and han
   );
   assert.equal(tokenLimitAttempts, MAX_OUTPUT_TOKEN_RETRIES_PER_STEP + 1);
   assert.equal(appended.length, 1);
+
+  // The voice-call exemption reads the request source that the original turn shell
+  // records before it builds the agent; the original voice runtime tags its turns.
+  const runShell = await readFile(join(relDir, 'harness-turn-run-shell.mjs'), 'utf8');
+  const recorded = runShell.indexOf('host.setActiveTurnRequestSource(turnRequestSource)');
+  assert.ok(recorded >= 0 && recorded < runShell.indexOf('host.turnAgentComposition.buildAgentForRun('));
+  const runner = await readFile(join(relDir, 'harness-sand-agent-runner.mjs'), 'utf8');
+  const composition = runner.slice(runner.indexOf('this.turnAgentComposition = createTurnAgentComposition({'),
+    runner.indexOf('this.runShell = createTurnRunShell({'));
+  assert.match(composition, /activeTurnRequestSource: \(\) => this\.activeTurnRequestSource/);
+  assert.match(await readFile(join(relDir, 'host-library-reliable.cjs'), 'utf8'),
+    /hidden: true,\s*requestSource: "voice-call"/);
 });

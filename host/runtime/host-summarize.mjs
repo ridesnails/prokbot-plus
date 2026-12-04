@@ -10,8 +10,8 @@ function unsupported(value, message) {
   return value;
 }
 
-function isRunning(lifecycle, session, agentId) {
-  return lifecycle.inFlightRunCounts?.has(session) || lifecycle.runningAgentIds?.().has(agentId);
+export function isAgentRunning(lifecycle, session, agentId) {
+  return Boolean(lifecycle.inFlightRunCounts?.has(session) || lifecycle.runningAgentIds?.().has(agentId));
 }
 
 /**
@@ -32,7 +32,7 @@ export async function summarizeAgent(host, _library, agentId) {
     '当前 Host 版本不支持手动压缩');
   // Resolve without activating the Bot in the currently selected client session.
   const session = await transcript.sessions.resolveBackgroundSession(agentId);
-  check(!isRunning(lifecycle, session, agentId), 409, 'Bot 正在运行，请在任务结束后再压缩');
+  check(!isAgentRunning(lifecycle, session, agentId), 409, 'Bot 正在运行，请在任务结束后再压缩');
   const runner = registry.getRunner(session);
   const promptGlue = runner?.promptGlue;
   unsupported(typeof promptGlue?.assembleTurnAction === 'function' && typeof runner?.run === 'function',

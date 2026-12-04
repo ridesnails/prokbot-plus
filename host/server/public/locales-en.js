@@ -803,7 +803,7 @@ export default {
   "编辑 Bot 路由": "Edit Bot route",
   "压缩上下文": "Summarize context",
   "压缩“{0}”的上下文？": "Summarize the context for \"{0}\"?",
-  "将使用此 Bot 当前路由的模型生成摘要。原始对话会保留，并会消耗模型 Token。": "Uses this Bot's current route to generate a summary. The original conversation is retained and model tokens are used.",
+  "将使用此 Bot 当前路由的模型生成摘要。原始对话会保留，并会消耗模型 Token。也可以在这个 Bot 的私聊里单独发送 /compact。": "Uses this Bot's current route to generate a summary. The original conversation is retained and model tokens are used. You can also send /compact on its own in this Bot's chat.",
   "开始压缩": "Summarize now",
   "上下文已压缩": "Context summarized",
   "Bot 正在运行，请在任务结束后再压缩": "Bot is running. Wait for the task to finish before summarizing.",

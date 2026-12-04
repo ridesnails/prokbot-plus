@@ -65,6 +65,7 @@ test('desktop IPC probes require a trusted window, a declaration and an installe
   // 1.3.0 main-edge reads answer with the official empty values.
   assert.deepEqual(await call('getBotPage', { agentId: 'a' }), {});
   assert.deepEqual(await call('getGrokBotAgentBotSkills', { agentId: 'a' }), []);
+  assert.deepEqual(await call('getGrokBotAgentTemplateSkills', { agentId: 'a' }), []);
   assert.deepEqual(await call('getGrokBotAgentPreview', { agentId: 'a', maxPeople: 3 }), { people: [], stats: null, popularWithRoles: [] });
   assert.deepEqual(await call('browseGrokBotTeamAgents'), { kind: 'unranked' });
   assert.equal(await call('getPluginMcpServerLinks', { pluginId: '1' }), null);
@@ -88,6 +89,9 @@ test('desktop IPC probes require a trusted window, a declaration and an installe
   assert.equal(await call('getVoiceCallEngine'), 'window');
   assert.deepEqual(await call('getCursorTeamInviteEligibility'), { kind: 'ineligible', reason: 'no_team' });
   assert.deepEqual(await call('getCursorPersonalPlanInviteEligibility'), { kind: 'ineligible' });
+  // 1.7.0 reads: no team IP allowlist and no Okta Bot creation without a team.
+  assert.deepEqual(await call('getTeamNetworkAccess'), { kind: 'admitted' });
+  assert.deepEqual(await call('getOktaBotCreateAvailability'), { kind: 'unavailable' });
   const mirror = await call('getVoiceCallHostMirror');
   assert.deepEqual(mirror, { elapsedMs: 0, snapshot: { phase: 'idle', agentId: null, callId: null, startedAtMs: null,
     isMuted: false, isMicrophoneMissing: false, activity: 'quiet', turns: [], nudges: [], failure: null, fault: null } });
@@ -96,10 +100,13 @@ test('desktop IPC probes require a trusted window, a declaration and an installe
   // Spotlight stays off: its settings row stays hidden and the official engine choice is the app window.
   assert.equal(experiments.featureGates.sand_desktop_spotlight, false);
   // Cloud-only actions stay unimplemented so the renderer shows its own failure. 1.6.0 adds
-  // redeploying a published cloud app, which needs an app the cloud service published.
+  // redeploying a published cloud app, which needs an app the cloud service published; 1.7.0
+  // adds cloud agent live previews, team vault credential moves and Okta Bot creation.
   for (const cloud of ['openGrokBotAddToX', 'uploadPluginZip', 'startPluginMcpConnectorSignIn', 'setGrokBotAutomationPurchase',
     'addGrokBotToX', 'deleteTeamBotAutomation', 'dismissGrokBotAgentSharedSection', 'dialVoiceCallHost', 'commandVoiceCallHost',
-    'watchVoiceCallHostLevels', 'redeployCloudAgentPublishApp', 'getCloudAgentPublishStatus'])
+    'watchVoiceCallHostLevels', 'redeployCloudAgentPublishApp', 'getCloudAgentPublishStatus',
+    'openCloudAgentLivePreview', 'closeCloudAgentLivePreview', 'assignGrokBotVaultCredentialTeam', 'moveGrokBotVaultCredentialTeam',
+    'copyGrokBotVaultCredentialTeam', 'createOktaBot', 'findOktaCreatedBot'])
     await assert.rejects(call(cloud, {}), /does not implement/, cloud);
 });
 

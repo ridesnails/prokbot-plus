@@ -14,6 +14,7 @@ import { writePrivate } from '../server/storage.mjs';
 import { decorateLocalSharingApi } from './sharing-import.mjs';
 import { installLocalPromptPolicy } from './prompt-runtime.mjs';
 import { summarizeAgent } from './host-summarize.mjs';
+import { withChatCommands } from './chat-commands.mjs';
 import { installModelRejectionGuard } from './model-rejection-guard.mjs';
 
 const stateDir = process.env.GROKBOT_STATE_DIR ?? '/research/state';
@@ -93,8 +94,12 @@ try {
     if (args?.action === 'grokbot.manual-summary') return summarizeAgent(host, library, args.agentId);
     return host.requireHostExtensions().api('mcp').applicationRpc(args);
   };
+  let api = { ...withLibraryCleanup(host.getApi(), host, library), localApplicationRpc };
+  // Command echoes are kept out of turn recovery by the recovered runner, so
+  // chat commands are only enabled with that core.
+  if (recovered) api = withChatCommands(api, host, library);
   gateway = await library.startGatewayServer({
-    api: decorateLocalSharingApi({ api: { ...withLibraryCleanup(host.getApi(), host, library), localApplicationRpc }, host }), subscribe: listener => host.subscribe(listener),
+    api: decorateLocalSharingApi({ api, host }), subscribe: listener => host.subscribe(listener),
     getHealth: () => host.getHealth(), startedAt: host.startedAt,
     host: process.env.GROKBOT_HOST_BIND ?? '0.0.0.0', port: Number(process.env.GROKBOT_HOST_PORT ?? 1340),
     ...(internalToken ? { authToken: internalToken } : {}),

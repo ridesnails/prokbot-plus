@@ -1,21 +1,70 @@
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
-import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
-import { SSEClientTransport } from "@modelcontextprotocol/sdk/client/sse.js";
+import {
+  StreamableHTTPClientTransport,
+  StreamableHTTPError,
+} from "@modelcontextprotocol/sdk/client/streamableHttp.js";
+import { SSEClientTransport, SseError } from "@modelcontextprotocol/sdk/client/sse.js";
 import { check } from "./security.mjs";
+
+function isRemoteMcp(row) {
+  return !row.builtin && (!row.pluginId || row.pluginRuntime === "remote-mcp");
+}
+
+/** True only when the transport explicitly rejects a stale session with HTTP 404. */
+export function isStaleSessionError(error) {
+  if (!error || typeof error !== "object") return false;
+  if (error instanceof StreamableHTTPError || error instanceof SseError) {
+    return error.code === 404;
+  }
+  if (error.status !== undefined) return error.status === 404;
+  if (error.response?.status !== undefined) return error.response.status === 404;
+  // SSEClientTransport.send() embeds response.status in a plain Error message.
+  return (
+    error.code === undefined &&
+    typeof error.message === "string" &&
+    error.message.startsWith("Error POSTing to endpoint (HTTP 404):")
+  );
+}
 
 export class ConnectorMcp {
   constructor(store, oauth) {
     this.store = store;
     this.oauth = oauth;
     this.sessions = new Map();
+    this.resolved = new WeakMap();
+    this.inFlight = new WeakMap();
+    this.evicted = new WeakSet();
   }
-  async close(id) {
-    const pending = this.sessions.get(id);
-    this.sessions.delete(id);
-    if (pending) {
-      const client = await pending.catch(() => null);
-      await client?.close().catch(() => {});
+  async withClient(client, fn) {
+    this.inFlight.set(client, (this.inFlight.get(client) ?? 0) + 1);
+    try {
+      return await fn(client);
+    } finally {
+      const remaining = (this.inFlight.get(client) ?? 1) - 1;
+      if (remaining > 0) this.inFlight.set(client, remaining);
+      else {
+        this.inFlight.delete(client);
+        if (this.evicted.delete(client)) await client.close().catch(() => {});
+      }
     }
+  }
+  async close(id, expectedClient = null) {
+    const pending = this.sessions.get(id);
+    if (!pending) return;
+    if (expectedClient) {
+      // Match and evict synchronously before any await so no concurrent client(row) receives this session.
+      if (this.resolved.get(pending) !== expectedClient) return;
+      this.sessions.delete(id);
+      if (this.inFlight.get(expectedClient) > 0) {
+        this.evicted.add(expectedClient);
+        return;
+      }
+      await expectedClient.close().catch(() => {});
+      return;
+    }
+    this.sessions.delete(id);
+    const client = await pending.catch(() => null);
+    await client?.close().catch(() => {});
   }
   async shutdown() {
     await Promise.all([...this.sessions.keys()].map((id) => this.close(id)));
@@ -24,10 +73,15 @@ export class ConnectorMcp {
     check(row.enabled && row.installed, 403, "连接器尚未启用或授权");
     if (!this.sessions.has(row.id)) {
       const pending = (async () => {
-        if (row.builtin) return this.builtinClient(row);
+        if (row.builtin) {
+          const client = await this.builtinClient(row);
+          this.resolved.set(pending, client);
+          return client;
+        }
         if (row.pluginId && row.pluginRuntime !== 'remote-mcp') {
           const client = await this.pluginClient(row);
           client.onclose = () => { if (this.sessions.get(row.id) === pending) this.sessions.delete(row.id); };
+          this.resolved.set(pending, client);
           return client;
         }
         const origin = new URL(row.url).origin;
@@ -80,6 +134,7 @@ export class ConnectorMcp {
           if (this.sessions.get(row.id) === pending)
             this.sessions.delete(row.id);
         };
+        this.resolved.set(pending, client);
         return client;
       })();
       this.sessions.set(row.id, pending);
@@ -95,12 +150,23 @@ export class ConnectorMcp {
     let cursor;
     for (let page = 0; page < 20; page++) {
       let result;
-      try { result = await client.listTools(cursor ? { cursor } : undefined, { timeout: 20_000 }); }
+      const list = (target, pageCursor) =>
+        this.withClient(target, (c) =>
+          c.listTools(pageCursor ? { cursor: pageCursor } : undefined, { timeout: 20_000 }),
+        );
+      try { result = await list(client, cursor); }
       catch (error) {
-        if (!row.pluginId || error.status !== 404 || cursor) throw error;
-        // Only discovery is replayed after an idle container has been reclaimed.
-        await this.close(id); client = await this.client(row);
-        result = await client.listTools(undefined, { timeout: 20_000 });
+        const canRecover = isRemoteMcp(row) || Boolean(row.pluginId);
+        if (!canRecover || !isStaleSessionError(error)) throw error;
+        await this.close(row.id, client);
+        if (cursor) throw error;
+        // Idle plugin containers only replay discovery; remote HTTP/SSE sessions also replay a rejected 404 call once.
+        client = await this.client(row);
+        try { result = await list(client, undefined); }
+        catch (retryError) {
+          if (isStaleSessionError(retryError)) await this.close(row.id, client);
+          throw retryError;
+        }
       }
       for (const tool of result.tools) {
         check(
@@ -151,11 +217,26 @@ export class ConnectorMcp {
       404,
       "MCP 工具不存在",
     );
+    const invoke = (target) =>
+      this.withClient(target, (c) =>
+        c.callTool({ name, arguments: args }, undefined, { timeout: 60_000 }),
+      );
+    let client = null;
     try {
-      return await (
-        await this.client(row)
-      ).callTool({ name, arguments: args }, undefined, { timeout: 60_000 });
-    } catch {
+      client = await this.client(row);
+      return await invoke(client);
+    } catch (error) {
+      if (isRemoteMcp(row) && isStaleSessionError(error)) {
+        if (client) await this.close(row.id, client);
+        let retryClient = null;
+        try {
+          retryClient = await this.client(row);
+          return await invoke(retryClient);
+        } catch (retryError) {
+          if (retryClient && isStaleSessionError(retryError))
+            await this.close(row.id, retryClient);
+        }
+      }
       return {
         isError: true,
         content: [

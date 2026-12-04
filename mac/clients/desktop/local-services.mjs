@@ -167,6 +167,10 @@ export async function createLocalServices(profile, window, { command, request, a
     // 1.6.0 settings ask on open. The official client asks the cloud service for a signed-in
     // account; its answer without one is ineligible, so no personal plan invite is offered.
     getCursorPersonalPlanInviteEligibility: () => ({ kind: 'ineligible' }),
+    // 1.7.0 reads. Without a team IP allowlist the official main process admits every call,
+    // and an account without a team cannot create Okta Bots.
+    getTeamNetworkAccess: () => ({ kind: 'admitted' }),
+    getOktaBotCreateAvailability: () => ({ kind: 'unavailable' }),
     getGrokBotInviteByEmailEligibility: () => "unknown",
     getCursorAvatar: () => null,
     getSandAccess: () => access,
@@ -248,6 +252,9 @@ export async function createLocalServices(profile, window, { command, request, a
     // preview, an unranked team list and no plugin server links.
     getBotPage: () => ({}),
     getGrokBotAgentBotSkills: () => [],
+    // The interface also reads a Bot's template skills; the official answer for a Bot the
+    // cloud has none for is an empty list.
+    getGrokBotAgentTemplateSkills: () => [],
     getGrokBotAgentPreview: () => ({ people: [], stats: null, popularWithRoles: [] }),
     browseGrokBotTeamAgents: () => ({ kind: 'unranked' }),
     getPluginMcpServerLinks: () => null,

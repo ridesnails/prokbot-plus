@@ -15,21 +15,22 @@ modifications below. The noncommercial conditions also apply to everything
 ProkBot Plus adds; none of it is offered under terms that allow commercial use.
 CHANGELOG.md lists the changes by release.
 
-Modifications made in ProkBot Plus (2026-11-07 to 2026-12-02)
+Modifications made in ProkBot Plus (2026-11-07 to 2026-12-04)
 --------------------------------------------------------------
 
 1. Windows x64 client (new)
    - windows/: patcher, recipes, per-user installer source (Go), prebuilt
      grokbot-tailcat.exe and installer stub, tests. The patcher builds from
-     the official Windows 1.6.0 installer by default and from 1.4.0 / 1.3.0 /
-     1.2.3 / 1.1.0 / 0.71.2 as fallbacks; inputs.mjs recognizes an input by
-     size and SHA-256.
+     the official Windows 1.7.0 installer by default and from 1.6.0 / 1.4.0 /
+     1.3.0 / 1.2.3 / 1.1.0 / 0.71.2 as fallbacks; inputs.mjs recognizes an
+     input by size and SHA-256.
    - windows/tools/desktop-recipes/: generator, anchored edit list and the
-     project code appended to original modules, producing the 1.6.0 recipes
+     project code appended to original modules, producing the 1.7.0 recipes
      for Windows x64, macOS ARM64, macOS Intel, Linux x64 and Linux ARM64
-     from the user's own original package. The 1.4.0 recipes come from the
-     same tool at commit f3d604b, the 1.3.0 recipes at commit e31358d, the
-     1.2.3 recipes at commit 41c836b and the 1.1.0 recipes at commit 8c1fcd1;
+     from the user's own original package. The 1.6.0 recipes come from the
+     same tool at commit 5a1d168, the 1.4.0 recipes at commit f3d604b, the
+     1.3.0 recipes at commit e31358d, the 1.2.3 recipes at commit 41c836b
+     and the 1.1.0 recipes at commit 8c1fcd1;
      the 0.71.2 recipes were ported from the earlier macOS 0.71.2 recipes.
    - windows/patchers/desktop/original.mjs: extraction of the official
      installer, shared with the Android and web client builders.
@@ -118,6 +119,11 @@ Modifications made in ProkBot Plus (2026-11-07 to 2026-12-02)
      the rewritten model page, guarded manual summarization
      (host-summarize.mjs), threshold compaction and rejection of malformed
      provider function names (model-rejection-guard.mjs).
+   - Sending /compact on its own in a Bot's direct chat runs the same manual
+     summarization without a model turn and without interrupting a running
+     task; the command and its result stay out of the model context
+     (host/runtime/chat-commands.mjs, wired in host.mjs and
+     recovered-host-execution.mjs).
 
 6. Auto review, web and image tools
    - Auto review retries once on a malformed classification and logs failures
@@ -141,6 +147,15 @@ Modifications made in ProkBot Plus (2026-11-07 to 2026-12-02)
    - The Host patch build verifies each prepared reliability file against its
      protected manifest; the Harness turn-run recipe passes the Bot ID to the
      main and summarization sessions.
+   - Remote MCP connectors evict expired HTTP 404 sessions and reconnect once
+     for tool discovery and calls while never replaying non-404 errors
+     (host/server/connectors-mcp.mjs).
+   - Voice-call turns reach the caller: while voice calls are enabled, the
+     parent base prompt states that a hidden voice-call request is answered
+     in plain text (host/runtime/prompt-runtime.mjs); the empty-response retry
+     stays off for those turns, as in the original Host (turn-continuity.mjs);
+     and chat text that a voice turn sent instead of plain text is spoken
+     (host/server/voice-host.mjs).
 
 8. Linux deployment, ARM64, backup and recovery
    - host/deploy.py and host/release/: one operator entry point for checks,
@@ -277,8 +292,8 @@ Modifications made in ProkBot Plus (2026-11-07 to 2026-12-02)
       (excluding bookkeeping tools such as update_state and TodoWrite) with
       bounded closing continuations (up to 2); enable in-loop
       empty/missing-SendToUser retries for normal user turns only (excluding
-      subagents, isSilenceAllowed runs and group-member turns) capped at 2 per
-      turn; map output length truncation to OutputTokensLimitExceededError for
+      subagents, isSilenceAllowed runs, group-member turns and, since 1.22.2,
+      voice-call turns) capped at 2 per turn; map output length truncation to OutputTokensLimitExceededError for
       one automatic continuation per step while preserving the truncation
       error; and keep live session activity populated at turn start and across
       mid-turn SendToUser updates so clients consistently display working state.
@@ -511,6 +526,24 @@ Modifications made in ProkBot Plus (2026-11-07 to 2026-12-02)
       main-edge and Spotlight methods 1.6.0 adds.
     - ci/release-packages.py requires the 1.4.0 fallback files;
       ci/official-snapshot.json records the official 1.6.0 channels.
+
+34. Desktop 1.7.0 (Windows x64, macOS ARM64 / Intel, Linux x64 / ARM64).
+    - windows/tools/desktop-recipes/spec.mjs and extensions/ re-anchor every
+      edit on the official 1.7.0 modules with the same behavior as for 1.6.0
+      (the Mac coordinator keeps its own names); build.mjs generates the
+      1.7.0 recipes and notification policies of all five targets from the
+      user's own original packages.
+    - windows/patchers/desktop/ pins the official 1.7.0 by default and keeps
+      1.6.0 (windows/patchers/desktop/1.6.0/, recipes generated at commit
+      5a1d168), 1.4.0, 1.3.0, 1.2.3, 1.1.0 and 0.71.2 as fallbacks. The Mac
+      and Linux patchers pin the official 1.7.0; native-helper.mjs accepts
+      the 1.7.0 universal CUGrokBotService helper at the same Team ID offsets.
+    - mac/clients/desktop/local-services.mjs answers the team network access
+      and Okta Bot creation reads of 1.7.0 with the values the official main
+      process returns without a team; mac/tests/desktop-ipc-contract.test.mjs
+      covers them and keeps the new cloud actions unimplemented.
+    - ci/release-packages.py requires the 1.6.0 fallback files;
+      ci/official-snapshot.json records the official 1.7.0 channels.
 
 Upstream ProkBot changes incorporated
 -------------------------------------

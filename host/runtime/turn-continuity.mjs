@@ -321,11 +321,24 @@ const ACTION_HANDLER_WRAPPED = Symbol('prokbot.actionHandlerWrapped');
 
 const pendingRetryPolicyStack = [];
 
+// A voice-call turn answers in plain text, which the Host speaks to the caller.
+// Retrying its plain or empty ending would push the answer into SendToUser.
+export const VOICE_CALL_REQUEST_SOURCE = 'voice-call';
+
+function activeTurnRequestSource(host) {
+  try {
+    return typeof host?.activeTurnRequestSource === 'function' ? host.activeTurnRequestSource() : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
 export function shouldEnableEmptyResponseRetry(host, turnScope) {
   return (
     !host?.isSubagentRunner &&
     turnScope?.isSilenceAllowed !== true &&
-    turnScope?.isGroupMemberTurn !== true
+    turnScope?.isGroupMemberTurn !== true &&
+    activeTurnRequestSource(host) !== VOICE_CALL_REQUEST_SOURCE
   );
 }
 

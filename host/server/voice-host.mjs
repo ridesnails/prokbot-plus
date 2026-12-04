@@ -3,6 +3,9 @@ import { check, HttpError } from './security.mjs';
 
 const MAX_TURNS = 200;
 const MAX_SPEECH_CHARS = 64 * 1024;
+// Both speech providers accept this much text in one request.
+const MAX_FALLBACK_CHARS = 4000;
+const SENT_MESSAGES_TIMEOUT_MS = 10_000;
 const aborted = () => new DOMException('Voice response cancelled', 'AbortError');
 const validId = value => typeof value === 'string' && /^[A-Za-z0-9_-]{1,128}$/.test(value);
 
@@ -14,6 +17,26 @@ function observe(promise, signal) {
     signal.addEventListener('abort', stop, { once: true });
     promise.then(resolve, reject).finally(() => signal.removeEventListener('abort', stop));
   });
+}
+
+/**
+ * Messages after the last one seen before the turn. Outline IDs are positional
+ * when a conversation is reloaded, so an anchor that no longer matches by ID and
+ * text (or no anchor at all) yields nothing rather than replaying old chat.
+ */
+function sentSince(before, after) {
+  const anchor = before?.at(-1);
+  if (!anchor || !after) return [];
+  const index = after.findLastIndex(item => item.id === anchor.id && item.text === anchor.text);
+  return index < 0 ? [] : after.slice(index + 1);
+}
+
+function spokenFallback(messages) {
+  const text = messages.map(item => item.text.trim()).filter(Boolean).join('\n');
+  if (text.length <= MAX_FALLBACK_CHARS) return text;
+  const head = text.slice(0, MAX_FALLBACK_CHARS);
+  const end = Math.max(...['。', '！', '？', '. ', '! ', '? ', '\n'].map(mark => head.lastIndexOf(mark)));
+  return (end >= MAX_FALLBACK_CHARS / 2 ? head.slice(0, end + 1) : head).trim();
 }
 
 /**
@@ -51,6 +74,18 @@ export class VoiceHostSession {
 
   async context({ signal } = {}) {
     return this.hostCall('readVoiceCallAgentContext', { id: this.agentId }, { signal });
+  }
+
+  /** Recent text messages in chat, or null when the Host cannot say. */
+  async sentMessages() {
+    try {
+      const sent = await this.hostCall('readVoiceCallSentMessages', { id: this.agentId },
+        { signal: AbortSignal.timeout(SENT_MESSAGES_TIMEOUT_MS) });
+      return Array.isArray(sent) && sent.every(item => typeof item?.id === 'string' && typeof item.text === 'string')
+        ? sent : null;
+    } catch {
+      return null;
+    }
   }
 
   turn({ id, text, signal } = {}) {
@@ -91,6 +126,11 @@ export class VoiceHostSession {
     this.turns.push({ id: request.id, speaker: 'user', text: request.text, atMs: request.atMs });
     const nudge = { id: request.id, request: request.text, atMs: request.atMs, answer: null };
     this.nudges.push(nudge);
+    // Some models still answer a voice turn through SendToUser and leave no
+    // plain text; that chat text is then spoken instead of leaving the caller
+    // in silence. The snapshot runs beside the nudge so it adds no latency; a
+    // late snapshot that already holds new messages only shortens or skips this.
+    const before = this.sentMessages();
     const reply = await this.hostCall('nudgeVoiceCall', {
       id: this.agentId, callId: this.callId, request: request.text,
       spokenTurns: this.turns.filter(turn => turn.speaker === 'user').map(turn => turn.text),
@@ -105,7 +145,9 @@ export class VoiceHostSession {
       error.refusal = reply.refusal;
       throw error;
     }
-    const answer = reply.answer?.trim() ?? '';
+    let answer = reply.answer?.trim() ?? '';
+    if (!answer && reply.isStillWorking !== true && !request.cancelled && this.endedAtMs === null)
+      answer = spokenFallback(sentSince(await before, await this.sentMessages()));
     nudge.answer = answer || null;
     if (request.cancelled || this.endedAtMs !== null) throw aborted();
     check(answer || reply.isStillWorking === true, 503, 'Host returned no voice answer');
