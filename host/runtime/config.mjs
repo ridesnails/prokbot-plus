@@ -1,7 +1,7 @@
 import { readFile } from 'node:fs/promises';
 import { resolve } from 'node:path';
 import { defaultPolicy, parseModelPolicy } from './model-policy.mjs';
-import { API_FORMATS, MODEL_ROUTING_ENV, modelRouteForAgent, parseModelRouting } from './model-routing.mjs';
+import { API_FORMATS, MODEL_ROUTING_ENV, modelRouteForAgent, modelRouteForProfile, parseModelRouting } from './model-routing.mjs';
 
 export const root = resolve(import.meta.dirname, '..');
 
@@ -49,12 +49,18 @@ export async function loadModelConfig({ env = process.env } = {}) {
   const { config: modelRouting } = parseModelRouting(values[MODEL_ROUTING_ENV], legacy);
   const route = modelRouteForAgent(modelRouting);
   if (!route.baseUrl || !route.apiKey || !route.model) throw new Error('Missing model configuration');
-  // Auto-review intentionally remains on the global primary route. It does not inherit a Bot's
-  // fallback chain because approval decisions should not change provider halfway through a review.
+  // Resolve only the selected profile, without inheriting Bot routes or backups.
+  let reviewModel;
+  if (modelRouting.reviewRoute) {
+    const { profileId, effort } = modelRouting.reviewRoute;
+    const { apiFormat, baseUrl, apiKey, model, efforts } = modelRouteForProfile(modelRouting, profileId);
+    reviewModel = { apiFormat, baseUrl, apiKey, model, efforts, effort, usageDirectory: common.usageDirectory };
+  }
   const policy = defaultPolicy(route.model);
   policy.models = [{ id: route.model, efforts: route.efforts,
     contextWindowTokens: route.contextWindowTokens, summaryThresholdTokens: route.summaryThresholdTokens }];
   return { ...common, modelRouting, baseUrl: route.baseUrl, apiKey: route.apiKey, apiFormat: route.apiFormat,
     model: route.model, contextWindowTokens: route.contextWindowTokens, policy,
+    ...(reviewModel ? { reviewModel } : {}),
     modelBaseUrls: [...new Set(modelRouting.providers.map(provider => provider.baseUrl))] };
 }

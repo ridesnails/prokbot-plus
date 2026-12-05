@@ -220,7 +220,7 @@ export class Models {
     }
     return { revision: request.revision, status: 'pending', updatedAt: request.requestedAt };
   }
-  legacyRouting(input, previous) {
+  legacyRouting(input, previous, reviewRoute) {
     const apiFormat = input.apiFormat ?? previous.apiFormat;
     check(API_FORMATS.includes(apiFormat), 400, '接口格式无效');
     const baseUrl = serviceUrl(input.baseUrl ?? previous.baseUrl);
@@ -262,16 +262,17 @@ export class Models {
     try {
       routing = validateModelRouting({ version: 1, providers, profiles,
         defaultRoute: { profileId, effort: policy.effort, fallbacks: previous.routing.defaultRoute?.fallbacks ?? [] },
-        botRoutes: previous.routing.botRoutes ?? {} }, { previous: previous.routing });
+        botRoutes: previous.routing.botRoutes ?? {}, reviewRoute }, { previous: previous.routing });
     } catch (error) { check(false, 400, publicError(error)); }
     return { routing, jevApiKey: input.jevApiKey ? clean(input.jevApiKey, 'Jev API Key', 8192) : previous.jevApiKey,
       ...(previous.routingMigrated ? { legacy: { apiFormat, baseUrl, apiKey, model, contextWindowTokens, policy } } : {}) };
   }
-  async validated(input = {}) {
+  async validated(input = {}, { saving = false } = {}) {
     check(input && typeof input === 'object' && !Array.isArray(input), 400, '模型配置无效');
     const previous = await this.current();
-    const multiProvider = Array.isArray(input.providers) || own(input, 'defaultRoute') || input.version === 1;
-    if (!multiProvider) return this.legacyRouting(input, previous);
+    const multiProvider = Array.isArray(input.providers) || own(input, 'defaultRoute') || own(input, 'reviewRoute') || input.version === 1;
+    // Legacy probes replace the primary profile temporarily to discover or test a model.
+    if (!multiProvider) return this.legacyRouting(input, previous, saving ? previous.routing.reviewRoute : undefined);
     check(!previous.routingMigrated || input.migrateLegacyRouting === true, 409,
       '检测到旧版模型配置。请在模型页确认迁移后再保存。');
     let routing;
@@ -311,7 +312,7 @@ export class Models {
   save(input) {
     const pending = this.tail.then(async () => {
       const previous = await this.current();
-      const config = await this.validated(input);
+      const config = await this.validated(input, { saving: true });
       if (own(input, 'contextSync') && input.contextSync && typeof input.contextSync === 'object') {
         const { autoSync, codexManifestProbe } = input.contextSync;
         if (typeof autoSync === 'boolean' || typeof codexManifestProbe === 'boolean') {
@@ -361,7 +362,7 @@ export class Models {
     return pending;
   }
   async routeFor(input = {}, { profileId, direct = false } = {}) {
-    const hasConfig = Array.isArray(input.providers) || own(input, 'defaultRoute') || input.version === 1 || own(input, 'baseUrl');
+    const hasConfig = Array.isArray(input.providers) || own(input, 'defaultRoute') || own(input, 'reviewRoute') || input.version === 1 || own(input, 'baseUrl');
     const config = hasConfig ? await this.validated(input) : { routing: (await this.current()).routing };
     if (profileId) return { config, route: modelRouteForProfile(config.routing, profileId) };
     const route = modelRouteForAgent(config.routing);

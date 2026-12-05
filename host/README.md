@@ -58,7 +58,14 @@ server {
 
 - `GROKBOT_BLOB_DB_QUICK_CHECK_MAX_BYTES`：大体积 `conversation-blobs.db` 快速打开的字节阈值，默认 `33554432`（32 MiB）。文件大于该阈值且无待恢复标记时，打开连接先做结构探针避免阻塞启动，再通过独立工作线程（`node:sqlite`）在主事件循环之外执行 `PRAGMA quick_check(1)`；若检测到损坏会写入 `.quickcheck-required`，下次打开自动回退到原版完整隔离与抢救流程。注意：`quick_check(1)` 只在报告第一条错误后提前停止，对健康的大库仍会完整读取整个文件；已验证标记按 `(size, mtimeMs)` 记录，WAL 检查点会更新文件元信息，因此活跃的大库在冷启动时通常会重新扫描（在后台线程进行，不阻塞主线程）。设为 `infinity` 则恢复每次打开都在主线程同步执行完整 `quick_check` 的原版行为。
 - `GROKBOT_DESKTOP_PARK_ENABLED`：是否启用共享执行电脑上各 Bot 独立 `Fork` 桌面的闲置自动休眠（默认 `0` 关闭，设为 `1` 开启）。开启后在无活跃回合、无待批操作或人工接管、无后台 Shell 任务、无执行中请求且无 VNC 观看连接时，闲置满 `GROKBOT_DESKTOP_PARK_IDLE_MINUTES`（默认 `30` 分钟）调用 `/usr/local/bin/stop-window --park` 关闭该桌面的 Chrome、`Xvfb`、`x11vnc` 与 `exec-daemon`（以及带 `SAND_DESKTOP_UNIT=:N` 标记或占用该 Chrome 目录的进程），但保留座位归属与 `Fork-<N>` 浏览器目录，下次使用自动唤醒（注意：已脱离的后台命令会失去父进程与显示器，需要显示器的程序、Chrome 正在进行的下载以及仅存于内存的会话 Cookie 或打开标签页可能会中断或无法恢复，持久化 Cookie 保留；唤醒后 Chrome 会重新启动，第一次浏览器操作可能报「无法获取当前页面状态」，和原版重启执行电脑后一样，再试一次即可）；当执行电脑可用内存低于 `GROKBOT_DESKTOP_PARK_PRESSURE_AVAILABLE_PERCENT`（默认 `15`%）或内核内存 PSI `avg10` 超过 `GROKBOT_DESKTOP_PARK_PRESSURE_PSI`（默认 `10`）时（同机部署下为宿主机整体内存指标），闲置满 `GROKBOT_DESKTOP_PARK_PRESSURE_IDLE_MINUTES`（默认 `5` 分钟）按最久未用顺序提前休眠。可通过 `GROKBOT_DESKTOP_PARK_MAX_PER_TICK`（默认 `5`，支持 `0`）和 `GROKBOT_DESKTOP_PARK_INTERVAL_MS`（默认 `60000`，最小 `10000`）进一步调整；设为 `0` 时完全不安装桌面休眠覆盖层，保持与原版完全一致的行为。
-- `GROKBOT_AUTO_REVIEW_MAX_ATTEMPTS`：Shell 与 MCP 自动审查分类器的最大尝试次数，默认 `2`（有效范围 `1`–`5`），分类请求出错时自动重试。模型 9 秒内没有得出结论时，本地分类器直接请你在批准卡片上确认，不算出错，所以加大次数对慢模型没有用。
+- `GROKBOT_AUTO_REVIEW_MAX_ATTEMPTS`：Shell 与 MCP 自动审查分类器的最大尝试次数，默认 `2`（有效范围 `1`–`5`），分类请求出错时自动重试。模型在截止时间内没有得出结论时，本地分类器直接请你在批准卡片上确认，不算出错，所以加大次数对慢模型没有用，应调长下面的截止时间。
+- `GROKBOT_AUTO_REVIEW_TIMEOUT_SECONDS`：自动审查等模型给出结论的秒数，默认 `9`（有效范围 `5`–`120`），超过就改为请你在批准卡片上确认。原版 Host 自己给每次分类的超时（10 秒，部分入口 15 秒）会自动延长到比它晚 1 秒，不会先把审查截断。审查模型偏慢、经常弹批准卡片时可以调长，例如 `30`；改完执行 `python3 deploy.py update` 生效。
+
+## 自动审查模型
+
+在管理页「对话模型」的「自动审查」区选择模型档案。不设置时，审查继续用全局主模型及原有思考强度选档规则。选择专用档案后，审查只用该档案，不跟随 Bot 的主备路由。
+
+「自动」保留原有选档规则。「模型默认」不发思考参数。也可以显式选档案支持的档位，例如选「无」关闭模型支持的思考。若选择其他服务，审查会把对话上下文和待执行操作发给该服务。保存后等 Host 空闲重启。审查截止时间默认 9 秒，可用上面的 `GROKBOT_AUTO_REVIEW_TIMEOUT_SECONDS` 调长。
 
 ## 模型能力同步与缓存
 

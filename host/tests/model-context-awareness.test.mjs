@@ -6,6 +6,7 @@ import { createServer } from 'node:http';
 import os from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
+import { setTimeout as delay } from 'node:timers/promises';
 import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
 
@@ -57,6 +58,17 @@ const hostAdminCli = fileURLToPath(new URL('../tools/host-admin.mjs', import.met
 
 // createSelfHostServer loads Connectors and the MCP SDK from host/server/node_modules, which release packages do not include.
 const dependencies = existsSync(new URL('../server/node_modules/@modelcontextprotocol/sdk/package.json', import.meta.url));
+
+async function waitForObservedCache(cachePath, key) {
+  const deadline = performance.now() + 2_000;
+  // The overflow reaches the caller before the background atomic write completes.
+  do {
+    const cache = await readContextCache(cachePath);
+    if (Object.hasOwn(cache.observed, key)) return cache;
+    await delay(10);
+  } while (performance.now() < deadline);
+  assert.fail('Observed context ceiling was not persisted within 2 seconds');
+}
 
 function sseOk(text = 'OK', usage = { prompt_tokens: 100, completion_tokens: 10, total_tokens: 110 }) {
   const chunks = [
@@ -1087,8 +1099,9 @@ test('Auto-sync: background sync, no built-in guesses in auto mode, 2-strike/com
   const s2b = inference.port.createSession(() => {}, {});
   const r2b = s2b.getExecutor([{ role: 'user', content: 'huge-again' }]).stream({}, 'turn-2b', []);
   await assert.rejects(async () => { for await (const _ of r2b.fullStream) {} });
-  await new Promise(resolve => setTimeout(resolve, 60));
-  const diskAfterOverflow = await readContextCache(cachePath);
+  const diskAfterOverflow = await waitForObservedCache(cachePath, contextEntryKey({
+    apiFormat: 'openai', baseUrl: 'https://relay-a.example/v1', model: 'custom-private-x',
+  }));
   const persistedEntries = Object.values(diskAfterOverflow.observed);
   assert.equal(persistedEntries.length, 1);
   assert.equal(persistedEntries[0].contextWindowTokens, 200_000);
@@ -1209,7 +1222,9 @@ test('Manual mode immunity, comparison-form immediate persistence, clearObserved
   await assert.rejects(async () => {
     for await (const _ of autoSession.getExecutor([{ role: 'user', content: 'x' }]).stream({}, 'a-1', []).fullStream) {}
   });
-  await new Promise(resolve => setTimeout(resolve, 60));
+  await waitForObservedCache(cachePath, contextEntryKey({
+    apiFormat: 'openai', baseUrl: 'https://relay.example/v1', model: 'other-model',
+  }));
   let pubAuto = (await models.publicConfig()).profiles.find(p => p.id === 'auto-500k');
   assert.equal(pubAuto.effectiveContext.contextWindowTokens, 32_768);
   assert.equal(pubAuto.effectiveContext.contextSource, 'observed');

@@ -2,18 +2,34 @@ import { randomUUID } from 'node:crypto';
 import { recordUsage } from './usage-ledger.mjs';
 import { anthropicEndpoint, anthropicHeaders, anthropicOptions, anthropicUsage } from './anthropic-messages.mjs';
 import { chatEndpoint, chatReasoning, maxTokensParameter } from './openai-chat.mjs';
-import { reasons, responsesEndpoint, responsesUsage } from './openai-responses.mjs';
-import { postWithFallback } from './model-common.mjs';
+import { responsesEndpoint, responsesUsage } from './openai-responses.mjs';
+import { explicitEffort, postWithFallback } from './model-common.mjs';
 
 const OUTPUT_LIMIT = 16_000;
-// The shipped Host gives each classification 10 s and reports a timeout as an error without an
-// approval card. Answer BLOCK shortly before that instead, so the user can still decide.
+// The shipped Host gives each classification 10 s (some entries 15 s) and reports a timeout as an
+// error without an approval card. Answer BLOCK shortly before that instead, so the user can still
+// decide. GROKBOT_AUTO_REVIEW_TIMEOUT_SECONDS moves this deadline; the Host recipe then keeps the
+// original timeout at least OUTER_TIMEOUT_MARGIN_MS behind it.
 const DECISION_DEADLINE_MS = 9_000;
+const OUTER_TIMEOUT_MARGIN_MS = 1_000;
+const TIMEOUT_SECONDS = { min: 5, max: 120 };
 const DEADLINE_REASON = '自动审查没能及时判断这个操作是否安全，需要你看过后批准才能运行';
-// Classification needs little reasoning; use the lowest level the model offers.
-function reviewEffort(config) {
-  const efforts = config.policy?.models?.find(entry => entry.id === config.model)?.efforts ?? [];
-  return ['low', 'minimal', 'medium'].find(level => efforts.includes(level));
+// Keep the original selection order in auto mode.
+function reviewEffort(config, fallback) {
+  if (config.effort && config.effort !== 'auto') return config.effort;
+  const efforts = config.efforts ?? config.policy?.models?.find(entry => entry.id === config.model)?.efforts ?? [];
+  return ['low', 'minimal', 'medium'].find(level => efforts.includes(level)) ?? fallback;
+}
+
+function anthropicReviewOptions(config) {
+  const options = anthropicOptions(config.model, { effort: reviewEffort(config, 'low'), maxTokens: OUTPUT_LIMIT });
+  if (config.effort === 'default') {
+    delete options.thinking;
+    delete options.output_config;
+  }
+  // A dedicated review route pins the model even when the provider offers fallback.
+  if (config.effort !== undefined) delete options.fallbacks;
+  return options;
 }
 /** The model answered, but not with one valid classification; worth one more attempt. */
 class ReviewOutputError extends Error {}
@@ -29,9 +45,10 @@ function single(calls, name, truncated) {
 
 async function classifyWithChat(config, library, tool, content, signal, fetchImpl, state) {
   let forced = !state.autoToolChoice;
+  const optionalReasoning = explicitEffort(config.effort) ? [] : ['reasoning_effort', 'thinking'];
   const { http } = await postWithFallback({ fetchImpl, url: chatEndpoint(config.baseUrl), apiKey: config.apiKey, signal, state,
     headers: { 'content-type': 'application/json', authorization: `Bearer ${config.apiKey}` },
-    optional: ['reasoning_effort', 'thinking', 'parallel_tool_calls', 'max_tokens', 'max_completion_tokens'],
+    optional: [...optionalReasoning, 'parallel_tool_calls', 'max_tokens', 'max_completion_tokens'],
     fallbacks: [{ name: 'automatic tool choice', applies: error => forced && forcedChoiceRejected(error), apply: () => { forced = false; state.autoToolChoice = true; } }],
     build: () => {
       const limit = maxTokensParameter(config.model, state.dropped);
@@ -48,13 +65,14 @@ async function classifyWithChat(config, library, tool, content, signal, fetchImp
 
 async function classifyWithResponses(config, library, tool, content, signal, fetchImpl, state) {
   let forced = !state.autoToolChoice;
-  const efforts = config.policy?.models?.find(entry => entry.id === config.model)?.efforts, effort = reviewEffort(config);
+  const effort = explicitEffort(reviewEffort(config));
+  const optionalReasoning = explicitEffort(config.effort) ? [] : ['reasoning.effort', 'reasoning'];
   const { http } = await postWithFallback({ fetchImpl, url: responsesEndpoint(config.baseUrl), apiKey: config.apiKey, signal, state,
     headers: { 'content-type': 'application/json', authorization: `Bearer ${config.apiKey}` },
-    optional: ['reasoning.effort', 'reasoning', 'parallel_tool_calls', 'store', 'max_output_tokens'],
+    optional: [...optionalReasoning, 'parallel_tool_calls', 'store', 'max_output_tokens'],
     fallbacks: [{ name: 'automatic tool choice', applies: error => forced && forcedChoiceRejected(error), apply: () => { forced = false; state.autoToolChoice = true; } }],
     build: () => ({ model: config.model, store: false, max_output_tokens: OUTPUT_LIMIT,
-      ...(reasons(efforts) && effort ? { reasoning: { effort } } : {}),
+      ...(effort ? { reasoning: { effort } } : {}),
       instructions: library.SAND_AUTO_REVIEW_CLASSIFIER_SYSTEM_PROMPT + (forced ? '' : onlyTool(tool.function.name)),
       input: [{ type: 'message', role: 'user', content: [{ type: 'input_text', text: content }] }],
       tools: [{ type: 'function', name: tool.function.name, description: tool.function.description ?? '', parameters: tool.function.parameters, strict: false }],
@@ -67,9 +85,11 @@ async function classifyWithResponses(config, library, tool, content, signal, fet
 
 /** Messages API classification. Forced tool choice is unavailable on current Claude models. */
 async function classifyWithAnthropic(config, library, tool, content, signal, fetchImpl, state) {
+  const optional = ['fallbacks', 'thinking.display'];
+  if (!explicitEffort(config.effort)) optional.push('output_config');
   const { http } = await postWithFallback({ fetchImpl, url: anthropicEndpoint(config.baseUrl), apiKey: config.apiKey, signal, state,
-    headers: body => anthropicHeaders(config.apiKey, { body }), optional: ['fallbacks', 'thinking.display', 'output_config'],
-    build: () => ({ model: config.model, ...anthropicOptions(config.model, { effort: reviewEffort(config) ?? 'low', maxTokens: OUTPUT_LIMIT }),
+    headers: body => anthropicHeaders(config.apiKey, { body }), optional,
+    build: () => ({ model: config.model, ...anthropicReviewOptions(config),
       system: library.SAND_AUTO_REVIEW_CLASSIFIER_SYSTEM_PROMPT + onlyTool(tool.function.name),
       messages: [{ role: 'user', content }], tool_choice: { type: 'auto', disable_parallel_tool_use: true },
       tools: [{ name: tool.function.name, description: tool.function.description ?? '', input_schema: tool.function.parameters }] }) });
@@ -161,7 +181,35 @@ export function createLocalClassifier(config, library,
   };
 }
 
-export function startLocalAutoReview(context, library, config) {
+/** Local review deadline in ms from GROKBOT_AUTO_REVIEW_TIMEOUT_SECONDS (default 9 s). */
+export function readAutoReviewTimeoutMs(env = process.env, { log = message => console.warn(message) } = {}) {
+  const raw = env?.GROKBOT_AUTO_REVIEW_TIMEOUT_SECONDS;
+  if (raw === undefined || (typeof raw === 'string' && raw.trim() === '')) return DECISION_DEADLINE_MS;
+  const seconds = typeof raw === 'string' && /^\d+$/.test(raw.trim()) ? Number.parseInt(raw.trim(), 10) : NaN;
+  if (!(seconds >= TIMEOUT_SECONDS.min && seconds <= TIMEOUT_SECONDS.max)) {
+    log(`[auto-review] ignoring invalid GROKBOT_AUTO_REVIEW_TIMEOUT_SECONDS=${JSON.stringify(raw)} ` +
+      `(expected ${TIMEOUT_SECONDS.min}-${TIMEOUT_SECONDS.max}); using ${DECISION_DEADLINE_MS / 1000}`);
+    return DECISION_DEADLINE_MS;
+  }
+  return seconds * 1000;
+}
+
+/** Choose the local deadline and keep the original per-classification timeout behind it. */
+export function configureAutoReviewDeadline(library, env = process.env, { log = message => console.warn(message) } = {}) {
+  const deadline = readAutoReviewTimeoutMs(env, { log });
+  if (typeof library.setSmartModeClassifierTimeoutFloorMs === 'function') {
+    library.setSmartModeClassifierTimeoutFloorMs(deadline + OUTER_TIMEOUT_MARGIN_MS);
+    return deadline;
+  }
+  if (deadline <= DECISION_DEADLINE_MS) return deadline;
+  log(`[auto-review] this Host build cannot extend the original classifier timeout; using ${DECISION_DEADLINE_MS / 1000} s`);
+  return DECISION_DEADLINE_MS;
+}
+
+export function startLocalAutoReview(context, library, config, { env = process.env } = {}) {
+  const log = message => context.host.log(message);
+  const decisionDeadlineMs = configureAutoReviewDeadline(library, env, { log });
+  if (decisionDeadlineMs !== DECISION_DEADLINE_MS) log(`Local auto-review deadline ${decisionDeadlineMs / 1000} s`);
   const service = new library.AutoReviewService({
     auth: context.deps.auth,
     experiments: { checkFeatureGate: () => true },
@@ -170,7 +218,7 @@ export function startLocalAutoReview(context, library, config) {
     awaitingSink: context.deps.transcript.createAwaitingStateSink(),
     transcript: context.deps.transcript,
     hostGeneration: randomUUID(), localMode: 'enforce',
-    createClassifierExecutor: () => createLocalClassifier(config, library, { log: message => context.host.log(message) }),
+    createClassifierExecutor: () => createLocalClassifier(config, library, { log, decisionDeadlineMs }),
   });
   context.onStop(() => service.stop());
   const startedAt = Date.now();

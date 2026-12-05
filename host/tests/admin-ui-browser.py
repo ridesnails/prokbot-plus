@@ -109,13 +109,14 @@ class AdminUI(unittest.TestCase):
             'botRoutes': {'demo-bot': {'profileId': 'backup', 'effort': 'high',
                                       'fallbacks': [{'profileId': 'primary', 'effort': 'low'}]}}
                         if configured and self.demo_bot else {},
+            'reviewRoute': (self.saved or {}).get('reviewRoute'),
             'model': 'demo-model' if configured else '',
             'configured': configured, 'reload': {'status': 'applied'}, 'hasApiKey': configured,
             'routingMigrated': self.legacy is not None, 'legacyAdaptiveRouting': self.legacy == 'adaptive',
         }
         if key == 'model' and req.method == 'PUT':
             self.saved, self.legacy = req.post_data_json, None
-            model.update(routingMigrated=False, legacyAdaptiveRouting=False)
+            model.update(routingMigrated=False, legacyAdaptiveRouting=False, reviewRoute=self.saved.get('reviewRoute'))
         if key == 'model/resolve' and req.method == 'POST':
             body = req.post_data_json or {}
             self.resolve_calls.append(body)
@@ -351,6 +352,45 @@ class AdminUI(unittest.TestCase):
         expect(page.locator('#model-bot-routes')).to_contain_text('Research Bot')
         expect(page.locator('#model-bot-routes')).to_contain_text('Backup profile')
         self.capture('admin-model')
+
+    def test_review_route_saves_only_the_selected_profile_and_effort(self):
+        page = self.start(view='model', mobile=True)
+        profile = page.get_by_label('Review model')
+        effort = page.locator('#model-review-effort')
+        destination = page.locator('#model-review-destination')
+        save = page.locator('#model-form button[type=submit]')
+        expect(profile).to_have_value('')
+        expect(effort).to_be_disabled()
+        expect(destination).to_be_hidden()
+
+        page.locator('#model-default-route').get_by_role('button', name='Remove backup model').click()
+        profile.select_option('primary')
+        expect(destination).to_be_hidden()
+        profile.select_option('backup')
+        expect(destination).to_contain_text('Backup service')
+        expect(effort.locator('option')).to_have_count(3)
+        effort.select_option('high')
+        page.get_by_role('button', name='More actions for Backup profile').click()
+        expect(page.get_by_role('menuitem', name='Delete')).to_be_disabled()
+        page.keyboard.press('Escape')
+
+        with page.expect_response(lambda r: r.request.method == 'PUT' and r.url.endswith('/admin/api/model')):
+            save.click()
+        self.assertEqual(self.saved['reviewRoute'], {'profileId': 'backup', 'effort': 'high'})
+        expect(effort).to_have_value('high')
+
+        profile.select_option('')
+        expect(effort).to_be_disabled()
+        expect(destination).to_be_hidden()
+        with page.expect_response(lambda r: r.request.method == 'PUT' and r.url.endswith('/admin/api/model')):
+            save.click()
+        self.assertIsNone(self.saved['reviewRoute'])
+
+    def test_review_destination_accounts_for_bot_routes(self):
+        page = self.start(view='model', demo_bot=True)
+        page.locator('#model-default-route').get_by_role('button', name='Remove backup model').click()
+        page.get_by_label('Review model').select_option('primary')
+        expect(page.locator('#model-review-destination')).to_contain_text('Demo service')
 
     def test_model_profile_manual_preservation_provider_switch_and_suggestions(self):
         page = self.start(view='model')

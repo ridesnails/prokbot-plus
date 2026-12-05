@@ -831,17 +831,18 @@ test('enhancePromptToolsBindings wraps enrichment and validates GROKBOT_AUTO_REV
   assert.equal(overridden.SAND_AUTO_REVIEW_CLASSIFIER_MAX_ATTEMPTS, 1);
 });
 
-test('compose templates forward GROKBOT_AUTO_REVIEW_MAX_ATTEMPTS to the host container', async () => {
+test('compose templates forward the auto-review settings to the host container', async () => {
   const releaseDir = path.resolve(import.meta.dirname, '../release');
   for (const filename of ['compose.yaml', 'compose.host.yaml']) {
     const body = await readFile(path.join(releaseDir, filename), 'utf8');
     assert.match(body, /GROKBOT_AUTO_REVIEW_MAX_ATTEMPTS:\s*\$\{GROKBOT_AUTO_REVIEW_MAX_ATTEMPTS:-\}/);
+    assert.match(body, /GROKBOT_AUTO_REVIEW_TIMEOUT_SECONDS:\s*\$\{GROKBOT_AUTO_REVIEW_TIMEOUT_SECONDS:-\}/);
   }
 });
 
 const PINNED_HOST_ARCHIVE_SHA256 = 'b03894dc9a29eadc6ee1b7265424fe5695d77c5af0cdc022f27338cd69f73d0f';
 
-function extractTarEntry(tarBuf, targetEntry) {
+function extractTarEntry(tarBuf, targetEntry, encoding = 'utf8') {
   let offset = 0;
   while (offset + 512 <= tarBuf.length) {
     const header = tarBuf.subarray(offset, offset + 512);
@@ -853,14 +854,15 @@ function extractTarEntry(tarBuf, targetEntry) {
     const size = sizeText ? Number.parseInt(sizeText, 8) : 0;
     const dataStart = offset + 512;
     if (fullName === targetEntry || fullName === `./${targetEntry}`) {
-      return tarBuf.subarray(dataStart, dataStart + size).toString('utf8');
+      const entry = tarBuf.subarray(dataStart, dataStart + size);
+      return encoding === 'buffer' ? entry : entry.toString(encoding);
     }
     offset = dataStart + Math.ceil(size / 512) * 512;
   }
   throw new Error(`Missing tar entry: ${targetEntry}`);
 }
 
-async function loadPinnedStockEnrichment(configured = process.env.PROKBOT_TEST_HOST_ARCHIVE) {
+async function readPinnedHostMain(configured = process.env.PROKBOT_TEST_HOST_ARCHIVE) {
   const archivePath = configured
     ? path.resolve(configured)
     : path.resolve(import.meta.dirname, '../../inputs/host/sand-host-bundle-d0a4baa.tgz');
@@ -884,8 +886,12 @@ async function loadPinnedStockEnrichment(configured = process.env.PROKBOT_TEST_H
     }
     return null;
   }
+  return extractTarEntry(gunzipSync(archiveBytes), 'sand-host/host-main.cjs', 'buffer');
+}
 
-  const hostMain = extractTarEntry(gunzipSync(archiveBytes), 'sand-host/host-main.cjs');
+async function loadPinnedStockEnrichment(configured = process.env.PROKBOT_TEST_HOST_ARCHIVE) {
+  const hostMain = (await readPinnedHostMain(configured))?.toString('utf8');
+  if (!hostMain) return null;
   const startMarker = '// ../packages/grok-bot-harness/src/runner/sand-shell-auto-review-enrichment.ts';
   const endMarker = '// ../packages/grok-bot-harness/src/runner/sand-draft-verification-auto-review.ts';
   const start = hostMain.indexOf(startMarker);
@@ -1112,4 +1118,44 @@ test('loadPinnedStockEnrichment fails loudly when PROKBOT_TEST_HOST_ARCHIVE is e
     () => loadPinnedStockEnrichment(wrongPath),
     /SHA-256 mismatch/,
   );
+});
+
+/** Rebuild a Host recipe output from the pinned original (same format as host/release/bytepatch.py). */
+async function applyPinnedHostRecipe(source, name) {
+  const recipe = JSON.parse(gunzipSync(await readFile(path.resolve(import.meta.dirname, '../recipes/host', name))));
+  assert.equal(recipe.schema, 'grokbot-bytepatch/v1');
+  assert.equal(createHash('sha256').update(source).digest('hex'), recipe.sourceSha256);
+  const output = Buffer.concat(recipe.ops.map(op => op[0] === 'copy'
+    ? source.subarray(op[1], op[1] + op[2]) : Buffer.from(op[1], 'base64')));
+  assert.equal(createHash('sha256').update(output).digest('hex'), recipe.targetSha256, name);
+  return output.toString('utf8');
+}
+
+test('both Host libraries let the runtime keep the original classifier timeout behind the local deadline', async t => {
+  const hostMain = await readPinnedHostMain();
+  if (!hostMain) {
+    t.skip('set PROKBOT_TEST_HOST_ARCHIVE to rebuild the pinned Host libraries');
+    return;
+  }
+  for (const name of ['host-library.cjs.gbp.gz', 'release-reliability__host-library-reliable.cjs.gbp.gz']) {
+    const library = await applyPinnedHostRecipe(hostMain, name);
+    assert.match(library, /\nmodule\.exports = \{ SandAgentRunner, setSmartModeClassifierTimeoutFloorMs, /, name);
+    // Every original entry (Shell, MCP, web fetch, Computer/Browser review) asks this helper per attempt.
+    assert.equal(library.match(/getSmartModeClassifierTimeoutMs\(/g).length, 2, name);
+    assert.ok(library.includes('const timeoutMs = getSmartModeClassifierTimeoutMs(options2?.timeoutMs);'), name);
+    const start = library.indexOf('var SMART_MODE_CLASSIFIER_TIMEOUT_MS = 1e4;');
+    const end = library.indexOf('async function executeSmartModeClassifierWithMeasurement(', start);
+    assert.ok(start >= 0 && end > start, name);
+    const sandbox = { process: { env: {} }, createKey: () => ({}), createLogger: () => ({}) };
+    vm.runInNewContext(`${library.slice(start, end)}
+this.get = getSmartModeClassifierTimeoutMs; this.set = setSmartModeClassifierTimeoutFloorMs;`, sandbox);
+    assert.equal(sandbox.get(), 10_000, name);
+    assert.equal(sandbox.get(15_000), 15_000, name);
+    sandbox.set(10_000);
+    assert.deepEqual([sandbox.get(), sandbox.get(15_000)], [10_000, 15_000], name);
+    sandbox.set(31_000);
+    assert.deepEqual([sandbox.get(), sandbox.get(15_000)], [31_000, 31_000], name);
+    for (const invalid of [-1, 1.5, Number.NaN, '31000']) assert.throws(() => sandbox.set(invalid), { name: 'TypeError' }, String(invalid));
+    assert.equal(sandbox.get(), 31_000, name);
+  }
 });

@@ -62,7 +62,7 @@ const catalogOptionLabel = candidate => {
   const tag = candidate.contextSource === 'provider' ? t('API') : t('规格');
   return `${candidate.id} · ${cap} (${tag})`;
 };
-const emptyRouting = () => ({ version: 1, providers: [], profiles: [], defaultRoute: null, botRoutes: {} });
+const emptyRouting = () => ({ version: 1, providers: [], profiles: [], defaultRoute: null, botRoutes: {}, reviewRoute: null });
 
 function editor(panel, id) {
   const dialog = node('dialog', 'dialog wide');
@@ -104,6 +104,14 @@ export function createModelPage({ api, toast, busy, refresh }) {
         </details>
       </section>
       <section class="section"><div class="section-head"><h2 class="section-title">默认路由</h2></div><div id="model-default-route" class="card"></div></section>
+      <section class="section"><div class="section-head"><h2 class="section-title">自动审查</h2></div>
+        <div class="card review-route">
+          <label class="row"><span class="row-title">审查模型</span><select id="model-review-profile"></select></label>
+          <p id="model-review-destination" class="hint" role="status" hidden></p>
+          <label class="row"><span class="row-title">思考强度</span><select id="model-review-effort"></select></label>
+          <p id="model-review-effort-warning" class="hint" role="status" hidden></p>
+        </div>
+      </section>
       <section class="section"><div class="section-head"><h2 class="section-title">Bot 路由</h2><div class="section-actions"><button id="refresh-model-bots" class="icon-btn" type="button" aria-label="刷新 Bot"></button></div></div><div id="model-bot-routes" class="card"></div></section>
       <p id="legacy-routing-notice" class="hint" role="status" hidden></p>
       <p id="model-error" class="error" role="alert" hidden></p>
@@ -112,6 +120,8 @@ export function createModelPage({ api, toast, busy, refresh }) {
     <section class="section"><div class="section-head"><h2 class="section-title">模型路由记录</h2><div class="section-actions"><button id="refresh-routing" class="icon-btn" type="button" aria-label="刷新"></button></div></div><div id="routing-log" class="card"></div></section>`);
   const form = $('#model-form'), providersRoot = $('#model-providers'), profilesRoot = $('#model-profiles');
   const defaultRoot = $('#model-default-route'), botsRoot = $('#model-bot-routes'), routingLog = createRoutingLog({ api });
+  const reviewProfile = $('#model-review-profile'), reviewEffort = $('#model-review-effort');
+  const reviewDestination = $('#model-review-destination'), reviewEffortWarning = $('#model-review-effort-warning');
   const providerEditor = editor(panel, 'model-provider-editor'), profileEditor = editor(panel, 'model-profile-editor');
   const botEditor = editor(panel, 'model-bot-route-editor');
   let config = emptyRouting(), pendingKeys = new Map(), loaded = false, dirty = false, active = false, agents = [],
@@ -126,6 +136,7 @@ export function createModelPage({ api, toast, busy, refresh }) {
   }
   function providerHasKey(provider) { return Boolean(pendingKeys.get(provider.id) || provider.hasApiKey); }
   function effortFor(profile, value) { return profile?.efforts?.includes(value) ? value : 'default'; }
+  function reviewEffortFor(profile, value = 'auto') { return value === 'auto' ? value : effortFor(profile, value); }
   function routeCopy(route) {
     const primary = profileById(route?.profileId) ?? config.profiles[0];
     if (!primary) return null;
@@ -168,7 +179,10 @@ export function createModelPage({ api, toast, busy, refresh }) {
       ...(profile.effortsMode ? { effortsMode: profile.effortsMode } : {}),
       contextWindowTokens: profile.contextWindowTokens ?? 0, summaryThresholdTokens: profile.summaryThresholdTokens ?? 0,
       ...(profile.contextMode ? { contextMode: profile.contextMode } : {}),
-    })), defaultRoute: routeCopy(config.defaultRoute), botRoutes: Object.fromEntries(Object.entries(config.botRoutes)
+    })), defaultRoute: routeCopy(config.defaultRoute), reviewRoute: config.reviewRoute && {
+      profileId: config.reviewRoute.profileId,
+      effort: reviewEffortFor(profileById(config.reviewRoute.profileId), config.reviewRoute.effort),
+    }, botRoutes: Object.fromEntries(Object.entries(config.botRoutes)
       .map(([id, route]) => [id, routeCopy(route)]).filter(([, route]) => route)) };
   }
   function setConfig(value) {
@@ -190,7 +204,7 @@ export function createModelPage({ api, toast, busy, refresh }) {
           : (profile.efforts ?? []);
         return { ...profile, efforts: [...syncedEfforts] };
       }),
-      defaultRoute: null, botRoutes: clone(value.botRoutes ?? {}) };
+      defaultRoute: null, botRoutes: clone(value.botRoutes ?? {}), reviewRoute: value.reviewRoute ? { ...value.reviewRoute } : null };
     routeEffortWarnings = [];
     const checkRouteEfforts = (route, label) => {
       if (!route) return;
@@ -296,6 +310,7 @@ export function createModelPage({ api, toast, busy, refresh }) {
     const entries = [];
     const uses = route => route?.profileId === profileId || route?.fallbacks?.some(item => item.profileId === profileId);
     if (uses(config.defaultRoute)) entries.push(t('默认路由'));
+    if (config.reviewRoute?.profileId === profileId) entries.push(t('自动审查'));
     for (const [agentId, route] of Object.entries(config.botRoutes)) if (uses(route))
       entries.push(agents.find(agent => agent.id === agentId)?.name ?? agentId);
     return entries;
@@ -360,11 +375,33 @@ export function createModelPage({ api, toast, busy, refresh }) {
       return;
     }
     if (!config.defaultRoute) config.defaultRoute = { profileId: config.profiles[0].id, effort: 'default', fallbacks: [] };
-    routeEditor(defaultRoot, config.defaultRoute, route => { config.defaultRoute = route; markDirty(); renderDefaultRoute(); });
+    routeEditor(defaultRoot, config.defaultRoute, route => { config.defaultRoute = route; markDirty(); render(); });
     if (routeEffortWarnings.length) {
       defaultRoot.append(node('p', 'hint', t('部分路由所选思考强度已不在上游支持列表中，已重置为模型默认；未重新保存前，运行时会自动降级：{0}', routeEffortWarnings.join('、'))));
     }
     defaultRoot.append(node('p', 'hint', t('仅在主模型未输出任何内容时，才会按顺序尝试备用模型。')));
+  }
+  function renderReviewRoute() {
+    const route = config.reviewRoute;
+    const profile = profileById(route?.profileId);
+    const effort = reviewEffortFor(profile, route?.effort);
+    choice(reviewProfile, [['', '跟随默认模型'], ...config.profiles.map(item => [item.id, profileLabel(item)])], profile?.id ?? '');
+    choice(reviewEffort, [['auto', '自动'], ['default', '模型默认'],
+      ...(profile?.efforts ?? []).map(level => [level, levelLabels[level]])], effort);
+    reviewProfile.disabled = !config.profiles.length;
+    reviewEffort.disabled = !profile;
+    const provider = providerById(profile?.providerId);
+    const conversationRoutes = [config.defaultRoute, ...Object.values(config.botRoutes)];
+    const differs = provider && conversationRoutes.some(route => [route, ...(route?.fallbacks ?? [])].some(item => {
+      const conversationProvider = profileById(item?.profileId)?.providerId;
+      return conversationProvider && conversationProvider !== provider.id;
+    }));
+    reviewDestination.hidden = !differs;
+    reviewDestination.textContent = reviewDestination.hidden ? '' :
+      t('自动审查会把对话上下文和待执行操作发送给 {0}。', provider.name);
+    reviewEffortWarning.hidden = !route || effort === route.effort;
+    reviewEffortWarning.textContent = reviewEffortWarning.hidden ? '' :
+      t('审查档案已不支持原思考强度。保存后将使用模型默认。');
   }
   function knownBots() {
     const result = new Map(agents.map(agent => [agent.id, agent]));
@@ -401,7 +438,7 @@ export function createModelPage({ api, toast, busy, refresh }) {
         meta: [routeDescription(route), bot.missing ? t('当前 Host 未报告此 Bot；保存时会保留其路由。') : ''], actions: [summarize, edit] }));
     }
   }
-  function render() { renderProviders(); renderProfiles(); renderDefaultRoute(); renderBots(); }
+  function render() { renderProviders(); renderProfiles(); renderDefaultRoute(); renderReviewRoute(); renderBots(); }
 
   function showProvider(entry) {
     const current = entry ? clone(entry) : { id: uid('provider'), name: '', apiFormat: 'openai', baseUrl: '' };
@@ -769,7 +806,7 @@ export function createModelPage({ api, toast, busy, refresh }) {
     draw();
     editForm.onsubmit = event => { event.preventDefault(); busy(submit, async () => {
       if (useDefault) delete config.botRoutes[bot.id]; else config.botRoutes[bot.id] = routeCopy(route);
-      markDirty(); dialog.close(); renderBots();
+      markDirty(); dialog.close(); renderReviewRoute(); renderBots();
     }).catch(error => toast(error.message, true)); };
     dialog.showModal();
   }
@@ -788,6 +825,17 @@ export function createModelPage({ api, toast, busy, refresh }) {
 
   setIcon($('#add-model-provider'), 'plus', '添加模型服务');
   setIcon($('#add-model-profile'), 'plus', '添加模型档案');
+  reviewProfile.onchange = () => {
+    const profileId = reviewProfile.value;
+    const effort = reviewEffortFor(profileById(profileId), config.reviewRoute?.effort);
+    config.reviewRoute = profileId ? { profileId, effort } : null;
+    markDirty(); renderProfiles(); renderReviewRoute();
+  };
+  reviewEffort.onchange = () => {
+    if (!config.reviewRoute) return;
+    config.reviewRoute.effort = reviewEffort.value;
+    markDirty(); renderReviewRoute();
+  };
   $('#add-model-provider').onclick = () => showProvider();
   $('#add-model-profile').onclick = () => showProfile();
   const autoSyncSwitch = $('#model-auto-sync');

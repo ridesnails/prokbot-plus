@@ -138,9 +138,21 @@ function normalizeRoute(value, profiles, label) {
   return { profileId, effort, fallbacks };
 }
 
+function normalizeReviewRoute(value, profiles) {
+  if (value === undefined || value === null) return null;
+  if (!plainObject(value)) fail('Invalid review route');
+  const profileId = identifier(value.profileId, 'review route profile ID');
+  const profile = profiles.get(profileId);
+  if (!profile) fail(`Unknown profile: ${profileId}`);
+  const effort = value.effort === undefined || value.effort === null || value.effort === 'auto'
+    ? 'auto'
+    : routeEffort(value.effort, profile);
+  return { profileId, effort };
+}
+
 /** A usable empty draft for a new installation. It is intentionally not a persisted config. */
 export function emptyModelRouting() {
-  return { version: 1, providers: [], profiles: [], defaultRoute: null, botRoutes: {} };
+  return { version: 1, providers: [], profiles: [], defaultRoute: null, botRoutes: {}, reviewRoute: null };
 }
 
 /** Convert the old, single-provider environment shape into an editable draft. */
@@ -163,7 +175,7 @@ export function legacyModelRouting(legacy = {}) {
   const provider = (baseUrl || apiKey || profile) ? { id: 'default', name: '默认服务', apiFormat, baseUrl, apiKey } : null;
   return { version: 1, providers: provider ? [provider] : [], profiles: profile ? [profile] : [],
     defaultRoute: provider && profile ? { profileId: profile.id, effort: legacy.policy?.effort ?? 'default', fallbacks: [] } : null,
-    botRoutes: {} };
+    botRoutes: {}, reviewRoute: null };
 }
 
 /** Parse a persisted JSON routing configuration. Missing JSON means legacy configuration. */
@@ -220,7 +232,8 @@ export function validateModelRouting(input, { previous } = {}) {
     if (!AGENT_ID.test(agentId)) fail('Invalid Bot ID');
     botRoutes[agentId] = normalizeRoute(route, profilesById, `Bot route ${agentId}`);
   }
-  return { version: 1, providers, profiles, defaultRoute, botRoutes };
+  const reviewRoute = normalizeReviewRoute(input.reviewRoute, profilesById);
+  return { version: 1, providers, profiles, defaultRoute, botRoutes, reviewRoute };
 }
 
 /** Safe form for administration API responses. */
@@ -231,6 +244,7 @@ export function publicModelRouting(config) {
     profiles: (config.profiles ?? []).map(profile => ({ ...profile, efforts: [...profile.efforts] })),
     defaultRoute: config.defaultRoute ? structuredClone(config.defaultRoute) : null,
     botRoutes: structuredClone(config.botRoutes ?? {}),
+    reviewRoute: config.reviewRoute ? structuredClone(config.reviewRoute) : null,
   };
 }
 

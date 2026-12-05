@@ -94,7 +94,7 @@ export function createInference(config, library, services, { fetchImpl, sessionF
 }
 
 /** Keep original stateful extensions; substitute account and inference boundaries. */
-export function createExtensionStarter(library, modelConfig) {
+export function createExtensionStarter(library, { reviewModel, ...modelConfig }) {
   let capabilities, services;
   const apis = new Map();
   const replacements = {
@@ -106,7 +106,7 @@ export function createExtensionStarter(library, modelConfig) {
     inference: () => createInference(modelConfig, library, services),
     mcp: context => startLocalHostMcp(context, library, { nativeEnabled: () => capabilities.get().macComputer,
       permission: () => apis.get('local-tool-permission') }),
-    'auto-review': context => startLocalAutoReview(context, library, modelConfig),
+    'auto-review': context => startLocalAutoReview(context, library, reviewModel ?? modelConfig),
     ...(process.env.GROKBOT_NOTIFICATION_URL
       ? { notifications: context => startLocalNotifications(context, library) } : {}),
   };
