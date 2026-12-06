@@ -596,6 +596,7 @@ export async function createSelfHostServer(options = {}) {
     if (request.method === 'POST' && path.startsWith('/internal/webhooks/')) {
       check(internalToken && equal(bearer(request), internalToken), 401, 'Invalid internal credential');
       const body = await jsonBody(request);
+      if (path === '/internal/webhooks/state') return sendJson(response, 200, webhooks.state());
       if (path === '/internal/webhooks/claim') return sendJson(response, 200, await webhooks.claim(body.worker));
       if (path === '/internal/webhooks/finish') return sendJson(response, 200, await webhooks.finish(body));
       throw new HttpError(404, 'Unknown webhook operation');

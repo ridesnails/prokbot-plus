@@ -33,8 +33,12 @@ export class Applications {
         if (name === 'validate_application') return textResult({ valid: true, id: preview.package.id, version: preview.package.version, files: preview.files });
         check(name === 'submit_application', 404, 'Unknown application tool');
         check(!this.connectors.store.data.connectors.some(row => row.id === preview.package.id), 409, 'This application already exists; import updates in Host administration');
-        await this.plugins.publish(preview.package);
-        await this.plugins.update(preview.package.id, { enabled: true });
+        try {
+          await this.plugins.publish(preview.package);
+          await this.plugins.update(preview.package.id, { enabled: true });
+        } catch (error) {
+          throw new Error('Application submission failed', { cause: error });
+        }
         return textResult({ id: preview.package.id, available: true, installed: false, next: 'Add this application in Connected Apps, then authorize it if requested.' });
       } };
     };

@@ -15,7 +15,7 @@ modifications below. The noncommercial conditions also apply to everything
 ProkBot Plus adds; none of it is offered under terms that allow commercial use.
 CHANGELOG.md lists the changes by release.
 
-Modifications made in ProkBot Plus (2026-11-07 to 2026-12-05)
+Modifications made in ProkBot Plus (2026-11-07 to 2026-12-06)
 --------------------------------------------------------------
 
 1. Windows x64 client (new)
@@ -163,12 +163,41 @@ Modifications made in ProkBot Plus (2026-11-07 to 2026-12-05)
    - Remote MCP connectors evict expired HTTP 404 sessions and reconnect once
      for tool discovery and calls while never replaying non-404 errors
      (host/server/connectors-mcp.mjs).
+   - MCP tool call error handling keeps the retry error after HTTP 404 session
+     recovery, preserves the conservative side-effect warning on the first line
+     and appends a bounded single-line summary (`远端返回：<summary>`, <= 300
+     chars, never exposing error.data or transport details) for remote
+     McpErrors, and returns controlled pre-write 4xx HttpError messages for the
+     built-in app-builder while wrapping submit_application publish/update
+     failures and falling back on 5xx and non-HttpError failures
+     (host/server/connectors-mcp.mjs, host/server/applications.mjs).
+   - Application packages are checked against the connector and bundled skill
+     rules before publishing stores them, so a package that cannot be
+     installed is rejected instead of being stored half-way and breaking
+     every later plugin sync (host/server/plugins.mjs).
    - Voice-call turns reach the caller: while voice calls are enabled, the
      parent base prompt states that a hidden voice-call request is answered
      in plain text (host/runtime/prompt-runtime.mjs); the empty-response retry
      stays off for those turns, as in the original Host (turn-continuity.mjs);
      and chat text that a voice turn sent instead of plain text is spoken
      (host/server/voice-host.mjs).
+   - Summary text and reasoning streamed during a context summary re-arm the
+     original turn deadline, as the original summary start and end events do,
+     so a slow summary that keeps streaming is no longer cut and restarted as
+     a first-token stall; nothing reaches the chat and retry state is
+     unchanged (withSummaryStreamProgress in turn-continuity.mjs).
+   - Webhook automation sync and rerun guard: read-only /internal/webhooks/state
+     (without keys or prompts, polled at startup and every 30 s while idle)
+     reconciles disabled and deleted webhooks against Bot-side automations and
+     cleans up webhook-automations.json (saving agentId and enabled with legacy
+     lookup fallback), touching only routines that still carry the webhook's
+     name marker and never waiting for a run in progress when the Host stops;
+     edits that do not re-enable a webhook preserve a
+     client-disabled automation without rewriting on rate/event-type-only
+     changes (host/server/webhooks.mjs, host/server/index.mjs,
+     host/runtime/host-webhooks.mjs); and rerunAutomationFromCard returns
+     not_offered for webhook-triggered automations
+     (host/server/client-compat-api.mjs).
 
 8. Linux deployment, ARM64, backup and recovery
    - host/deploy.py and host/release/: one operator entry point for checks,

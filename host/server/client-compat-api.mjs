@@ -76,8 +76,8 @@ export async function handleClientCompatRpc(method, input, callHost) {
     check(typeof input?.automationId === 'string' && input.automationId.trim().length > 0, 400, '缺少自动化 ID');
     const automationId = input.automationId.trim();
     const list = automationListFrom(await callHost('getAgentAutomations', { id }));
-    const exists = list.some(item => item && (item.id === automationId || item.automationId === automationId));
-    if (!exists) {
+    const item = list.find(entry => entry && (entry.id === automationId || entry.automationId === automationId));
+    if (!item || item.trigger?.type === 'webhook') {
       return { ok: false, result: 'not_offered', id, automationId };
     }
     await callHost('runAgentAutomationNow', { id, automationId });

@@ -4,6 +4,21 @@ import { check } from './security.mjs';
 import { validateConnector } from './connectors-store.mjs';
 import { validatePlugin, pluginDigest, bundledSkills, pluginIcon, validatePluginConfiguration } from './plugin-package.mjs';
 import { openPluginClient } from './plugin-client.mjs';
+import { validateSkill } from './skills.mjs';
+
+// The connector applyConnector() stores for a package; built the same way before publishing.
+function connectorDefinition(pkg, values = {}) {
+  const auth = pkg.auth?.type === 'oauth2' ? { ...pkg.auth, clientId: values.OAUTH_CLIENT_ID || pkg.auth.clientId || 'unconfigured' } : pkg.auth ?? { type: 'none' };
+  const definition = pkg.runtime.kind === 'remote-mcp' ? pkg.runtime : { url: `http://app.invalid/${pkg.id}`, auth };
+  return { ...definition, id: pkg.id, name: pkg.name.en, description: pkg.description.en, iconDataUrl: pluginIcon(pkg) };
+}
+// publish() stores a package before its connector and skills are written; check those first so a package that
+// cannot be installed is rejected up front instead of being stored half-way and breaking every later sync().
+function checkInstallable(pkg) {
+  validateConnector(connectorDefinition(pkg));
+  for (const skill of bundledSkills(pkg, false)) validateSkill(skill);
+  return pkg;
+}
 
 export class Plugins {
   constructor(dataDir, { connectors, skills, hostCall }) {
@@ -41,7 +56,7 @@ export class Plugins {
       ...(includePackage ? { package: pkg } : {}) };
   }
   preview(input) {
-    const pkg = validatePlugin(input), current = this.store.value.plugins.find(item => item.id === pkg.id);
+    const pkg = checkInstallable(validatePlugin(input)), current = this.store.value.plugins.find(item => item.id === pkg.id);
     return { package: pkg, revision: pluginDigest(pkg), previous: current?.current,
       files: pkg.files.map(({ path, bytes, sha256 }) => ({ path, bytes, sha256 })) };
   }
@@ -51,10 +66,7 @@ export class Plugins {
     check(!previous || previous.pluginId === item.id, 409, 'Plugin ID conflicts with an existing connector');
     if (!force && previous?.pluginRevision === item.current && previous.enabled === item.enabled) return;
     const values = store.unseal(previous?.pluginConfiguration) ?? {};
-    const auth = pkg.auth?.type === 'oauth2' ? { ...pkg.auth, clientId: values.OAUTH_CLIENT_ID || pkg.auth.clientId || 'unconfigured' } : pkg.auth ?? { type: 'none' };
-    const definition = pkg.runtime.kind === 'remote-mcp' ? pkg.runtime : { url: `http://app.invalid/${pkg.id}`, auth };
-    const next = validateConnector({ ...definition, id: pkg.id, name: pkg.name.en, description: pkg.description.en,
-      enabled: item.enabled, iconDataUrl: pluginIcon(pkg) }, previous);
+    const next = validateConnector({ ...connectorDefinition(pkg, values), enabled: item.enabled }, previous);
     Object.assign(next, { pluginId: pkg.id, pluginRevision: item.current, pluginRuntime: pkg.runtime.kind,
       localizedName: pkg.name, localizedDescription: pkg.description,
       bundledSkills: pkg.skills.map(skill => ({ id: skill.id, name: skill.name.en, description: skill.description.en })),
@@ -66,7 +78,7 @@ export class Plugins {
       if (index < 0) data.connectors.push(next); else data.connectors[index] = next; });
   }
   async publish(input) { return this.serialize(async () => {
-    const pkg = validatePlugin(input), before = this.store.value.plugins.find(item => item.id === pkg.id);
+    const pkg = checkInstallable(validatePlugin(input)), before = this.store.value.plugins.find(item => item.id === pkg.id);
     const revision = before?.versions.find(version => pluginDigest(version.package) === pluginDigest(pkg))?.id ?? pluginDigest(pkg);
     const old = this.connectors.store.data.connectors.find(row => row.id === pkg.id);
     check(!old || old.pluginId === pkg.id, 409, 'Plugin ID conflicts with an existing connector');

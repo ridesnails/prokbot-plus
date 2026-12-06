@@ -17,6 +17,13 @@ export class Webhooks {
   }
   async load() { await this.store.load(); return this; }
   list() { return this.store.value.hooks.map(view); }
+  state() {
+    return {
+      hooks: this.store.value.hooks.map(({ id, agentId, enabled, revision, enableEpoch }) => ({
+        id, agentId, enabled, revision, enableEpoch: enableEpoch ?? 0,
+      })),
+    };
+  }
   events() { return this.store.value.events.slice(-200).reverse().map(eventView); }
   async save(input, id) {
     check(input && typeof input.name === 'string' && input.name.trim().length > 0 && input.name.length <= 60, 400, 'Invalid webhook name');
@@ -31,9 +38,13 @@ export class Webhooks {
       check(!id || existing, 404, 'Webhook not found');
       check(existing || state.hooks.length < 100, 409, 'Webhook limit reached');
       check(!existing || existing.agentId === input.agentId, 409, 'Create a new webhook to change its Bot');
-      const hook = { id: existing?.id ?? randomUUID(), key: existing?.key ?? secret(), revision: randomUUID(),
-        name: input.name.trim(), agentId: input.agentId, prompt: input.prompt.trim(), eventTypes: [...new Set(types)],
-        ratePerMinute: limit, enabled: input.enabled !== false, createdAt: existing?.createdAt ?? this.now(), updatedAt: this.now() };
+      const name = input.name.trim(), prompt = input.prompt.trim(), enabled = input.enabled !== false;
+      const definitionChanged = !existing || existing.name !== name || existing.prompt !== prompt || existing.enabled !== enabled;
+      const enableEpoch = (existing?.enableEpoch ?? 0) + (existing && !existing.enabled && enabled ? 1 : 0);
+      const hook = { id: existing?.id ?? randomUUID(), key: existing?.key ?? secret(),
+        revision: definitionChanged ? randomUUID() : existing.revision,
+        name, agentId: input.agentId, prompt, eventTypes: [...new Set(types)],
+        ratePerMinute: limit, enabled, enableEpoch, createdAt: existing?.createdAt ?? this.now(), updatedAt: this.now() };
       if (existing) Object.assign(existing, hook); else state.hooks.push(hook);
       if (!hook.enabled) this.cancelQueued(state, hook.id);
       return { ...view(hook), ...(!existing ? { key: hook.key } : {}) };

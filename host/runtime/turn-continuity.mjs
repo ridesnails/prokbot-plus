@@ -407,10 +407,89 @@ export function wrapAnysphereAgent(AnysphereAgent) {
   };
 }
 
+export const SUMMARY_PROGRESS_INTERVAL_MS = 1000;
+
+function isSummaryProgressPart(part) {
+  return (part?.type === 'text-delta' || part?.type === 'reasoning') &&
+    typeof part.textDelta === 'string' && part.textDelta.length > 0;
+}
+
+// A plain iterator rather than an async generator, so return() and throw() reach the
+// original stream at once instead of queueing behind a pending next().
+function tapSummaryStream(source, onProgress) {
+  const iterator = source[Symbol.asyncIterator]();
+  return {
+    [Symbol.asyncIterator]() { return this; },
+    async next(...args) {
+      const step = await iterator.next(...args);
+      if (!step?.done && isSummaryProgressPart(step?.value)) onProgress();
+      return step;
+    },
+    return(...args) {
+      return typeof iterator.return === 'function' ? iterator.return(...args) : Promise.resolve({ done: true, value: args[0] });
+    },
+    throw(...args) {
+      return typeof iterator.throw === 'function' ? iterator.throw(...args) : Promise.reject(args[0]);
+    },
+  };
+}
+
+/**
+ * The original summary handler drains its stream without telling the turn watchdog,
+ * which only re-arms the first-token deadline at summaryStarted / summaryCompleted.
+ * The original summarizer is a fast hosted model; here the summary runs on the user's
+ * model and can stream for longer than 150 s, so the attempt was cut as a first-token
+ * stall (150 s, then 300 s) and the whole summary started over. Summary text or reasoning
+ * deltas now re-arm the deadline the same way the lifecycle events do. Nothing reaches
+ * the chat, and stream-output state (which decides retry eligibility) is untouched;
+ * once the attempt has produced output, the original deadline policy applies unchanged.
+ */
+export function withSummaryStreamProgress(session, streamWatchdog, { now = Date.now, intervalMs = SUMMARY_PROGRESS_INTERVAL_MS } = {}) {
+  if (!session || typeof session.getExecutor !== 'function' ||
+    typeof streamWatchdog?.resetDeadline !== 'function' ||
+    typeof streamWatchdog.getStreamOutputProduced !== 'function') {
+    return session;
+  }
+  let lastReset = -Infinity;
+  const progress = ctx => {
+    try {
+      // A canceled attempt's stream must not extend the deadline of its replacement.
+      if (ctx?.canceled === true || ctx?.signal?.aborted === true) return;
+      if (streamWatchdog.getStreamOutputProduced()) return;
+      const at = now();
+      if (at - lastReset < intervalMs) return;
+      lastReset = at;
+      streamWatchdog.resetDeadline();
+    } catch {
+      // The watchdog only bounds the wait; it must never break the summary itself.
+    }
+  };
+  const tapExecutor = executor => {
+    if (!executor || typeof executor.stream !== 'function') return executor;
+    const stream = executor.stream;
+    executor.stream = function streamWithSummaryProgress(ctx, ...rest) {
+      const result = stream.call(this, ctx, ...rest);
+      if (typeof result?.fullStream?.[Symbol.asyncIterator] !== 'function') return result;
+      return { ...result, fullStream: tapSummaryStream(result.fullStream, () => progress(ctx)) };
+    };
+    return executor;
+  };
+  return new Proxy(session, {
+    get(target, key, receiver) {
+      const value = Reflect.get(target, key, receiver);
+      if ((key === 'getExecutor' || key === 'getExecutorWithoutResolvedModelTracking') && typeof value === 'function') {
+        return (...args) => tapExecutor(value.apply(target, args));
+      }
+      return value;
+    },
+  });
+}
+
 /**
  * Wrap createTurnAgentComposition so `enableEmptyResponseRetry` is enabled only for
  * normal user turns and kept disabled for subagents, `isSilenceAllowed` runs (automations,
- * background wakes, broadcasts), and group-member turns.
+ * background wakes, broadcasts), and group-member turns. Each turn's summary session reports streaming
+ * progress to that turn's watchdog (withSummaryStreamProgress).
  */
 export function wrapCreateTurnAgentComposition(originalCreateTurnAgentComposition) {
   if (typeof originalCreateTurnAgentComposition !== 'function') {
@@ -425,10 +504,13 @@ export function wrapCreateTurnAgentComposition(originalCreateTurnAgentCompositio
       ...composition,
       buildAgentForRun(sessions, boxConnection, turnScope, ...extra) {
         const enableEmptyResponseRetry = shouldEnableEmptyResponseRetry(host, turnScope);
+        const summarization = sessions?.summarization;
+        const tappedSummarization = withSummaryStreamProgress(summarization, turnScope?.streamWatchdog);
+        const turnSessions = tappedSummarization === summarization ? sessions : { ...sessions, summarization: tappedSummarization };
         pendingRetryPolicyStack.push(enableEmptyResponseRetry);
         let agent;
         try {
-          agent = composition.buildAgentForRun(sessions, boxConnection, turnScope, ...extra);
+          agent = composition.buildAgentForRun(turnSessions, boxConnection, turnScope, ...extra);
         } finally {
           pendingRetryPolicyStack.pop();
         }

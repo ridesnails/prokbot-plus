@@ -4,10 +4,70 @@ import {
   StreamableHTTPError,
 } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
 import { SSEClientTransport, SseError } from "@modelcontextprotocol/sdk/client/sse.js";
-import { check } from "./security.mjs";
+import { McpError } from "@modelcontextprotocol/sdk/types.js";
+import { HttpError, check } from "./security.mjs";
+
+const CALL_FAILED_TEXT =
+  "MCP 调用失败或超时。远程操作可能已经执行，请先核查结果，不要自动重试。";
+const MAX_MCP_ERROR_SUMMARY_LENGTH = 300;
 
 function isRemoteMcp(row) {
   return !row.builtin && (!row.pluginId || row.pluginRuntime === "remote-mcp");
+}
+
+function truncateText(text, maxLength) {
+  if (text.length <= maxLength) return text;
+  let end = maxLength - 1;
+  const code = text.charCodeAt(end - 1);
+  if (code >= 0xd800 && code <= 0xdbff) end -= 1;
+  return `${text.slice(0, end)}…`;
+}
+
+function formatMcpErrorSummary(error) {
+  const prefix = `MCP error ${error.code}:`;
+  const raw =
+    typeof error.message === "string"
+      ? error.message.startsWith(prefix)
+        ? error.message.slice(prefix.length)
+        : error.message
+      : "";
+  const detail = raw
+    .toWellFormed()
+    .replace(/\u001b\][^\u0007\u001b]*(?:\u0007|\u001b\\)/g, "")
+    .replace(/\u001b\[[0-?]*[ -/]*[@-~]/g, "")
+    .replace(/[\r\n\t\u2028\u2029]+/g, " ")
+    .replace(
+      /[\u0000-\u001f\u007f-\u009f\u061c\u200e\u200f\u202a-\u202e\u2066-\u2069]/g,
+      "",
+    )
+    .replace(/\s+/g, " ")
+    .trim();
+  const summary = detail ? `${prefix} ${detail}` : `MCP error ${error.code}`;
+  return truncateText(summary, MAX_MCP_ERROR_SUMMARY_LENGTH);
+}
+
+/** Format a failed tool call without dropping side-effect warnings or leaking transport internals. */
+function formatCallError(row, error) {
+  if (
+    row.builtin &&
+    error instanceof HttpError &&
+    Number.isInteger(error.status) &&
+    error.status >= 400 &&
+    error.status < 500
+  ) {
+    if (typeof error.message === "string" && error.message.trim()) {
+      return error.message;
+    }
+    return CALL_FAILED_TEXT;
+  }
+  if (
+    isRemoteMcp(row) &&
+    error instanceof McpError &&
+    Number.isInteger(error.code)
+  ) {
+    return `${CALL_FAILED_TEXT}\n远端返回：${formatMcpErrorSummary(error)}`;
+  }
+  return CALL_FAILED_TEXT;
 }
 
 /** True only when the transport explicitly rejects a stale session with HTTP 404. */
@@ -226,6 +286,7 @@ export class ConnectorMcp {
       client = await this.client(row);
       return await invoke(client);
     } catch (error) {
+      let finalError = error;
       if (isRemoteMcp(row) && isStaleSessionError(error)) {
         if (client) await this.close(row.id, client);
         let retryClient = null;
@@ -235,6 +296,7 @@ export class ConnectorMcp {
         } catch (retryError) {
           if (retryClient && isStaleSessionError(retryError))
             await this.close(row.id, retryClient);
+          finalError = retryError;
         }
       }
       return {
@@ -242,7 +304,7 @@ export class ConnectorMcp {
         content: [
           {
             type: "text",
-            text: "MCP 调用失败或超时。远程操作可能已经执行，请先核查结果，不要自动重试。",
+            text: formatCallError(row, finalError),
           },
         ],
       };

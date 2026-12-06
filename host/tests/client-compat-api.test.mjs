@@ -238,3 +238,38 @@ test('searchConversation traverses 1000 official-shape entries to find match at 
     err => err instanceof HttpError && err.status === 503,
   );
 });
+
+test('rerunAutomationFromCard rejects webhook automations while allowing cron automations regardless of isEnabled', async () => {
+  const calls = [];
+  const automations = [
+    { id: 'cron-enabled', name: 'Hourly', isEnabled: true, trigger: { type: 'cron', schedule: '0 * * * *' } },
+    { id: 'cron-disabled', name: 'Paused', isEnabled: false, trigger: { type: 'cron', schedule: '0 * * * *' } },
+    { id: 'hook-enabled', name: 'Hook · 12345678', isEnabled: true, trigger: { type: 'webhook' } },
+    { id: 'hook-disabled', name: 'Hook off · 87654321', isEnabled: false, trigger: { type: 'webhook' } },
+  ];
+  const fakeHost = async (method, args) => {
+    calls.push({ method, args });
+    if (method === 'getAgentAutomations') return automations;
+    if (method === 'runAgentAutomationNow') return { ok: true };
+    throw new Error(`unexpected host call: ${method}`);
+  };
+
+  for (const allowedId of ['cron-enabled', 'cron-disabled']) {
+    assert.deepEqual(
+      await handleClientCompatRpc('rerunAutomationFromCard', { id: 'a1', automationId: allowedId }, fakeHost),
+      { ok: true, result: 'started', id: 'a1', automationId: allowedId },
+    );
+  }
+  assert.deepEqual(calls.filter(c => c.method === 'runAgentAutomationNow'), [
+    { method: 'runAgentAutomationNow', args: { id: 'a1', automationId: 'cron-enabled' } },
+    { method: 'runAgentAutomationNow', args: { id: 'a1', automationId: 'cron-disabled' } },
+  ]);
+
+  for (const blockedId of ['hook-enabled', 'hook-disabled']) {
+    assert.deepEqual(
+      await handleClientCompatRpc('rerunAutomationFromCard', { id: 'a1', automationId: blockedId }, fakeHost),
+      { ok: false, result: 'not_offered', id: 'a1', automationId: blockedId },
+    );
+  }
+  assert.equal(calls.filter(c => c.method === 'runAgentAutomationNow').length, 2);
+});

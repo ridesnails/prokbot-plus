@@ -23,6 +23,7 @@ import {
   wrapResolveNamedActivityHold,
   wrapRunLifecycle,
   wrapTurnRuntime,
+  withSummaryStreamProgress,
 } from '../runtime/turn-continuity.mjs';
 import { createHarnessModelErrorMapper } from '../runtime/model-errors.mjs';
 import { ModelRequestError } from '../runtime/model-session.mjs';
@@ -443,6 +444,154 @@ test('wrapCreateTurnAgentComposition + wrapAnysphereAgent enable empty-response 
 
   // Explicit caller flag is respected.
   assert.equal(userComp.buildAgentForRun({}, {}, { explicit: false }).config.featureFlags.enableEmptyResponseRetry, false);
+});
+
+function fakeSummarySession(parts, { gapMs = 0, log = [] } = {}) {
+  const session = {
+    getModelId: () => 'summary-model',
+    getResolvedModelId: () => 'summary-model',
+    getEarlyCompaction: () => undefined,
+    getExecutor: state => executor('tracked', state),
+    getExecutorWithoutResolvedModelTracking: state => executor('untracked', state),
+  };
+  function executor(kind, state) {
+    return {
+      kind, state,
+      stream(ctx) {
+        log.push({ kind, ctx });
+        let closed = false;
+        const fullStream = (async function* () {
+          try {
+            for (const part of parts) {
+              if (gapMs) await new Promise(resolve => setTimeout(resolve, gapMs));
+              ctx?.signal?.throwIfAborted?.();
+              yield part;
+            }
+          } finally { closed = true; }
+        })();
+        return { fullStream, response: Promise.resolve({ messages: [] }), usage: Promise.resolve({}), isClosed: () => closed };
+      },
+    };
+  }
+  return session;
+}
+
+function fakeWatchdog() {
+  let produced = false;
+  return { resets: 0, resetDeadline() { this.resets += 1; },
+    getStreamOutputProduced: () => produced, setStreamOutputProduced(value) { produced = value; } };
+}
+
+test('withSummaryStreamProgress re-arms the turn deadline only for summary content before any output', async () => {
+  const parts = [
+    { type: 'reasoning', textDelta: 'thinking' },
+    { type: 'text-delta', textDelta: '' },
+    { type: 'text-delta', textDelta: 'summary ' },
+    { type: 'reasoning-signature', signature: 'sig' },
+    { type: 'tool-call-delta', toolCallId: 'x', toolName: 'y', argsTextDelta: '{' },
+    { type: 'text-delta', textDelta: 'text' },
+    { type: 'finish', finishReason: 'stop' },
+  ];
+  const watchdog = fakeWatchdog();
+  const session = fakeSummarySession(parts);
+  const tapped = withSummaryStreamProgress(session, watchdog, { intervalMs: 0 });
+  assert.notEqual(tapped, session);
+  assert.equal(tapped.getModelId(), 'summary-model');
+  assert.equal(tapped.getResolvedModelId(), 'summary-model');
+  const executor = tapped.getExecutor(['state']);
+  assert.equal(executor.kind, 'tracked');
+  assert.deepEqual(executor.state, ['state']);
+  const result = executor.stream(library_context());
+  const seen = [];
+  for await (const part of result.fullStream) seen.push(part);
+  // Every part still reaches the summary handler, in order; only non-empty text and reasoning count.
+  assert.deepEqual(seen, parts);
+  assert.equal(watchdog.resets, 3);
+  assert.deepEqual(await result.response, { messages: [] });
+
+  const untracked = tapped.getExecutorWithoutResolvedModelTracking([]).stream(library_context());
+  for await (const _part of untracked.fullStream) { /* drain */ }
+  assert.equal(watchdog.resets, 6);
+
+  // Once the attempt produced output, the original deadline policy is left alone.
+  watchdog.setStreamOutputProduced(true);
+  for await (const _part of tapped.getExecutor([]).stream(library_context()).fullStream) { /* drain */ }
+  assert.equal(watchdog.resets, 6);
+  watchdog.setStreamOutputProduced(false);
+
+  // A canceled attempt's late chunks never extend its replacement's deadline.
+  for (const ctx of [{ signal: { aborted: true } }, { canceled: true }]) {
+    const late = [];
+    for await (const part of tapped.getExecutor([]).stream(ctx).fullStream) late.push(part);
+    assert.equal(late.length, parts.length);
+  }
+  assert.equal(watchdog.resets, 6);
+
+  // Resets are throttled; the first delta always counts.
+  let clock = 0;
+  const throttled = fakeWatchdog();
+  const slow = withSummaryStreamProgress(fakeSummarySession(Array.from({ length: 5 }, () => ({ type: 'text-delta', textDelta: 'x' }))),
+    throttled, { now: () => (clock += 400), intervalMs: 1000 });
+  for await (const _part of slow.getExecutor([]).stream(library_context()).fullStream) { /* drain */ }
+  assert.equal(throttled.resets, 2);
+});
+
+function library_context() {
+  return { canceled: false, signal: new AbortController().signal };
+}
+
+test('withSummaryStreamProgress keeps early exit, errors and watchdog failures transparent', async () => {
+  const watchdog = fakeWatchdog();
+  const session = fakeSummarySession([{ type: 'text-delta', textDelta: 'a' }, { type: 'text-delta', textDelta: 'b' }]);
+  const tapped = withSummaryStreamProgress(session, watchdog, { intervalMs: 0 });
+  const result = tapped.getExecutor([]).stream(library_context());
+  for await (const _part of result.fullStream) break;
+  // Leaving the loop closes the original stream, as it did without the tap.
+  assert.equal(result.isClosed(), true);
+
+  const failing = withSummaryStreamProgress({
+    getExecutor: () => ({ stream: () => ({ fullStream: (async function* () {
+      yield { type: 'text-delta', textDelta: 'a' };
+      throw new Error('upstream broke');
+    })() }) }),
+  }, watchdog, { intervalMs: 0 });
+  await assert.rejects(async () => { for await (const _part of failing.getExecutor([]).stream(library_context()).fullStream) { /* drain */ } }, /upstream broke/);
+
+  const brokenWatchdog = { resetDeadline() { throw new Error('watchdog gone'); }, getStreamOutputProduced: () => false };
+  const resilient = withSummaryStreamProgress(fakeSummarySession([{ type: 'text-delta', textDelta: 'a' }]), brokenWatchdog, { intervalMs: 0 });
+  const parts = [];
+  for await (const part of resilient.getExecutor([]).stream(library_context()).fullStream) parts.push(part);
+  assert.equal(parts.length, 1);
+
+  // Without a usable watchdog or session the original object is returned untouched.
+  assert.equal(withSummaryStreamProgress(session, undefined), session);
+  assert.equal(withSummaryStreamProgress(session, { resetDeadline() {} }), session);
+  assert.equal(withSummaryStreamProgress(undefined, watchdog), undefined);
+  const noExecutor = { getModelId: () => 'm' };
+  assert.equal(withSummaryStreamProgress(noExecutor, watchdog), noExecutor);
+});
+
+test('wrapCreateTurnAgentComposition gives the turn agent a summary session wired to its stream watchdog', async () => {
+  let received;
+  const createComposition = wrapCreateTurnAgentComposition(() => ({
+    buildAgentForRun(sessions) { received = sessions; return { config: {} }; },
+  }));
+  const composition = createComposition({ isSubagentRunner: false });
+  const watchdog = fakeWatchdog();
+  const summarization = fakeSummarySession([{ type: 'text-delta', textDelta: 'a' }]);
+  const agentSession = { getModelId: () => 'main' };
+  const canUseSelfSummary = () => false;
+  composition.buildAgentForRun({ agent: agentSession, summarization, canUseSelfSummary }, {}, { streamWatchdog: watchdog });
+  assert.equal(received.agent, agentSession);
+  assert.equal(received.canUseSelfSummary, canUseSelfSummary);
+  assert.notEqual(received.summarization, summarization);
+  for await (const _part of received.summarization.getExecutor([]).stream(library_context()).fullStream) { /* drain */ }
+  assert.equal(watchdog.resets, 1);
+
+  // No watchdog (or no summary session): the original sessions object passes through.
+  const sessions = { agent: agentSession, summarization };
+  composition.buildAgentForRun(sessions, {}, {});
+  assert.equal(received, sessions);
 });
 
 test('wrapCreateTurnSettle and wrapTurnRuntime bound closing nudges, rewrite prompt, and stamp sand.closing_send_nudge', async () => {
@@ -958,4 +1107,73 @@ test('pinned d0a4baa Host core installs turn-continuity wrappers cleanly and han
   assert.match(composition, /activeTurnRequestSource: \(\) => this\.activeTurnRequestSource/);
   assert.match(await readFile(join(relDir, 'host-library-reliable.cjs'), 'utf8'),
     /hidden: true,\s*requestSource: "voice-call"/);
+});
+
+test('pinned d0a4baa stream attempt keeps a streaming summary alive past the first-token deadline', { skip: !hostSeedDir && 'set PROKBOT_TEST_HOST_SEED to run the generated Host integration check' }, async () => {
+  const require = createRequire(import.meta.url);
+  const library = require(join(hostSeedDir, 'release-reliability', 'host-library-reliable.cjs'));
+  const { createStreamAttempt, createStreamWatchdog } = library.getHarnessRecoveryBindings();
+  // Scaled down: a 150 ms first-token deadline and a summary that streams for ~400 ms.
+  const deadlineMs = 150;
+  async function runSummaryTurn({ tap, parts, gapMs }) {
+    const watchdog = createStreamWatchdog();
+    let starts = 0;
+    const attempt = createStreamAttempt({
+      ctx: library.createContext(),
+      streamTuning: { deadlineOverrides: { firstTokenDeadlineMs: deadlineMs },
+        overloadRetry: { maxAttempts: 1, baseDelayMs: 0, maxDelayMs: 0 } },
+      hidden: true,
+      startStream: async attemptCtx => {
+        starts += 1;
+        const session = fakeSummarySession(parts, { gapMs });
+        const summarization = tap ? withSummaryStreamProgress(session, watchdog, { intervalMs: 10 }) : session;
+        watchdog.resetDeadline(); // summaryStarted, as the original lifecycle listener does
+        const result = summarization.getExecutor([]).stream(attemptCtx);
+        for await (const _part of result.fullStream) { /* the original handler ignores chunks */ }
+        watchdog.resetDeadline(); // summaryCompleted
+        return { summarized: true };
+      },
+      persistCheckpoint: async () => {},
+      getStreamOutputProduced: watchdog.getStreamOutputProduced,
+      setStreamOutputProduced: watchdog.setStreamOutputProduced,
+      streamDeadlineConfig: () => ({}),
+      setDeadlineHooks: watchdog.setDeadlineHooks,
+      clearDeadlineHooksIf: watchdog.clearDeadlineHooksIf,
+      setTraceAttributes() {}, reportTurnRetry() {}, emitRetrying() {},
+    });
+    try { return { state: await attempt.run(), starts, produced: watchdog.getStreamOutputProduced() }; }
+    catch (error) { return { error, starts }; }
+  }
+  const streaming = Array.from({ length: 8 }, (_, index) => ({ type: index % 2 ? 'text-delta' : 'reasoning', textDelta: `chunk ${index}` }));
+
+  // Original behavior: the summary keeps streaming but is cut as a first-token stall.
+  const original = await runSummaryTurn({ tap: false, parts: streaming, gapMs: 50 });
+  assert.equal(original.error?.name, 'FirstTokenStallError');
+
+  // With summary progress the same attempt completes, and stream-output state is untouched.
+  const fixed = await runSummaryTurn({ tap: true, parts: streaming, gapMs: 50 });
+  assert.equal(fixed.error, undefined);
+  assert.deepEqual(fixed.state, { summarized: true });
+  assert.equal(fixed.starts, 1);
+  assert.equal(fixed.produced, false);
+
+  // A summary that really stops still hits the original deadline.
+  const stalled = await runSummaryTurn({ tap: true, parts: [{ type: 'text-delta', textDelta: 'one' }, { type: 'text-delta', textDelta: 'late' }], gapMs: 400 });
+  assert.equal(stalled.error?.name, 'FirstTokenStallError');
+
+  // The wrapper relies on these original shapes: the turn shell hands the summary session and the
+  // per-run watchdog to buildAgentForRun, and the summary handler drains getExecutor(...).stream().fullStream.
+  const relDir = join(hostSeedDir, 'release-reliability');
+  const runShell = await readFile(join(relDir, 'harness-turn-run-shell.mjs'), 'utf8');
+  const build = runShell.slice(runShell.indexOf('host.turnAgentComposition.buildAgentForRun('));
+  assert.match(build.slice(0, build.indexOf('boxConnection,')), /summarization: summarizationSession\s*\},\s*$/);
+  assert.match(build.slice(0, build.indexOf('performanceObservation,')), /\n\s*streamWatchdog,\n/);
+  const composition = await readFile(join(relDir, 'harness-turn-agent-composition.mjs'), 'utf8');
+  assert.match(composition, /const \{ agent: session, summarization: summarizationSession, canUseSelfSummary \} = sessions;/);
+  assert.match(composition, /onSummaryLifecycle: \(\) => streamWatchdog\.resetDeadline\(\)/);
+  const reliable = await readFile(join(relDir, 'host-library-reliable.cjs'), 'utf8');
+  const drain = reliable.slice(reliable.indexOf('function executeSummarizationStream('), reliable.indexOf('function formatGuardedToolPart('));
+  assert.match(drain, /const executor = promptSession\.getExecutor\(\[/);
+  assert.match(drain, /const result = executor\.stream\(ctx, void 0, void 0, streamOptions\);/);
+  assert.match(drain, /__asyncValues\d*\(result\.fullStream\)/);
 });
