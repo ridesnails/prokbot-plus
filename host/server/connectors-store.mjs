@@ -33,6 +33,14 @@ const text = (value, maximum, label) => {
   );
   return value.trim();
 };
+function customInstructions(value) {
+  check(
+    typeof value === "string" && value.length <= 16000,
+    400,
+    "指令长度无效",
+  );
+  return value;
+}
 export function connectorUrl(value, label = "服务地址") {
   let url;
   try {
@@ -244,6 +252,17 @@ export class ConnectorStore {
     check(row, 404, "连接器不存在");
     return row;
   }
+  setCustomInstructions(id, input) {
+    const value = customInstructions(input);
+    // Instructions are read live via internal("instructions"), so avoid bumping
+    // the runtime configuration revision and triggering a full MCP restart.
+    return this.mutate(
+      () => {
+        this.find(id).customInstructions = value;
+      },
+      { configuration: false },
+    );
+  }
   public(row) {
     const { credential, clientSecret, pluginConfiguration, disabledTools, ...visible } = row;
     const token = this.unseal(credential);
@@ -263,6 +282,13 @@ export class ConnectorStore {
     };
   }
   async save(input, id) {
+    const instructions =
+      input &&
+      typeof input === "object" &&
+      !Array.isArray(input) &&
+      input.customInstructions !== undefined
+        ? customInstructions(input.customInstructions)
+        : undefined;
     return this.mutate((data) => {
       const previous = id ? this.find(id) : null;
       check(
@@ -271,6 +297,7 @@ export class ConnectorStore {
         "连接器数量最多100个",
       );
       const row = validateConnector(input, previous);
+      if (instructions !== undefined) row.customInstructions = instructions;
       check(
         previous ||
           !data.connectors.some(

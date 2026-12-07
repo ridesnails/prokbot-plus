@@ -75,7 +75,12 @@ export class Plugins {
     // Address/auth changes invalidate the original credential; code configuration never crosses plugins.
     await this.connectors.mcp.close(item.id);
     await store.mutate(data => { const index = data.connectors.findIndex(row => row.id === item.id);
-      if (index < 0) data.connectors.push(next); else data.connectors[index] = next; });
+      if (index < 0) data.connectors.push(next);
+      else {
+        // Keep any local instruction update that finished while the MCP session was closing.
+        next.customInstructions = data.connectors[index].customInstructions ?? '';
+        data.connectors[index] = next;
+      } });
   }
   async publish(input) { return this.serialize(async () => {
     const pkg = checkInstallable(validatePlugin(input)), before = this.store.value.plugins.find(item => item.id === pkg.id);

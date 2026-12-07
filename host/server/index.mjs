@@ -394,7 +394,7 @@ export async function createSelfHostServer(options = {}) {
     }
     if (path === "/admin/api/connectors" || path.startsWith("/admin/api/connectors/"))
       return sendJson(response, 200, await connectors.route("admin", method, path,
-        method === "GET" ? {} : await jsonBody(request, 512 * 1024), origin,
+        ["POST", "PUT", "PATCH"].includes(method) ? await jsonBody(request, 512 * 1024) : {}, origin,
         { kind: "admin", hash: hash(cookie(request, adminCookie)) }));
     if (method === "GET" && path === "/admin/api/profile")
       return sendJson(response, 200, profile.current());

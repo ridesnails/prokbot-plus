@@ -1,4 +1,4 @@
-import { app, BrowserWindow, clipboard, dialog, ipcMain, MessageChannelMain, Menu, nativeImage, nativeTheme, Notification, safeStorage, screen, session, shell, Tray } from 'electron';
+import { app, BrowserWindow, clipboard, dialog, ipcMain, MessageChannelMain, Menu, nativeImage, nativeTheme, Notification, protocol, safeStorage, screen, session, shell, Tray } from 'electron';
 import { readFile, mkdir } from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -10,6 +10,7 @@ import { createGateway } from './gateway.mjs';
 import { createClientPersistence } from './client-persistence.mjs';
 import { createAttachmentHandlers, createAttachmentMediaResolver } from './attachments.mjs';
 import { createAttachmentUploads } from './attachment-uploads.mjs';
+import { createHtmlPreview, HTML_PREVIEW_PRIVILEGES, HTML_PREVIEW_SCHEME, installHtmlPreviewNavigationGuard, shouldCancelDesktopRequest } from './html-preview.mjs';
 import { createNotifications, agentFromLink } from './notifications.mjs';
 import { loadSettings, createSettings } from './settings.mjs';
 import { createProfile } from './profile.mjs';
@@ -20,6 +21,9 @@ import { mintVoiceCredential, createVoiceAvailability } from './voice.mjs';
 import { externalHttpUrl } from './external-url.mjs';
 import { installExternalLinks } from './external-links.mjs';
 import { auth, boot, theme, language, experiments, createLocalServices, desktopEdges, probeLocalMethod } from './local-services.mjs';
+
+protocol.registerSchemesAsPrivileged([HTML_PREVIEW_PRIVILEGES]);
+const htmlPreview = createHtmlPreview();
 
 const clientRoot = path.dirname(fileURLToPath(import.meta.url));
 const payload = path.join(clientRoot, '../dist');
@@ -96,6 +100,7 @@ function requireConnection(event) {
   if (!trusted(event, connectWindow) && !trusted(event, mainWindow)) throw new Error('Unexpected renderer');
 }
 function stopConnection() {
+  htmlPreview.clearReader();
   voiceAvailability?.close(); voiceAvailability = null;
   browserProviders?.close(); browserProviders = null;
   localExec?.close(); localExec = null;
@@ -202,24 +207,25 @@ async function showWorkspace() {
     onUnauthorized: unauthorized });
   const uploads = createAttachmentUploads({ profile, command: gateway.command,
     onProgress: progress => { if (!win.isDestroyed()) win.webContents.send('dune-rpc:main:e:attachment-commit-progress', progress); } });
+  const attachments = createAttachmentHandlers({
+    command: gateway.command,
+    withStaged: uploads.withStaged,
+    chooseDestination: async name => {
+      const result = await dialog.showSaveDialog(win, { defaultPath: path.join(app.getPath('downloads'), name) });
+      return result.canceled ? null : result.filePath;
+    },
+    chooseFolder: async () => {
+      const result = await dialog.showOpenDialog(win, { defaultPath: app.getPath('downloads'),
+        buttonLabel: localText('下载', 'Download'), properties: ['openDirectory', 'createDirectory'] });
+      return result.canceled ? null : result.filePaths[0] || null;
+    },
+    showDownloadError: () => dialog.showMessageBox(win, { type: 'error',
+      message: localText('无法下载文件，请重试。', 'Could not download this file. Try again.') }),
+  });
   methodCall = await createLocalServices(profile, win, {
     appVersion: app.getVersion(), persistence, emit: send,
     command: gateway.command, request: gateway.request, connection: showConnection, openExternal,
-    attachmentHandlers: { ...uploads.handlers, ...createAttachmentHandlers({
-      command: gateway.command,
-      withStaged: uploads.withStaged,
-      chooseDestination: async name => {
-        const result = await dialog.showSaveDialog(win, { defaultPath: path.join(app.getPath('downloads'), name) });
-        return result.canceled ? null : result.filePath;
-      },
-      chooseFolder: async () => {
-        const result = await dialog.showOpenDialog(win, { defaultPath: app.getPath('downloads'),
-          buttonLabel: localText('下载', 'Download'), properties: ['openDirectory', 'createDirectory'] });
-        return result.canceled ? null : result.filePaths[0] || null;
-      },
-      showDownloadError: () => dialog.showMessageBox(win, { type: 'error',
-        message: localText('无法下载文件，请重试。', 'Could not download this file. Try again.') }),
-    }) },
+    attachmentHandlers: { ...uploads.handlers, ...attachments },
     disconnect: async () => { await store.clear(); config = null; disposeWorkspace(); await transport?.close(); transport = null; await showConnection(); }, notifications,
     settings: { ...createSettings({ profile, window: win, app, nativeTheme, settings: clientSettings, enabledAtLaunch, command: gateway.command, theme, language, boot,
       onVoicePreference: () => voiceAvailability.refresh(), onBackground: chrome.setBackground }), ...chrome.handlers,
@@ -237,6 +243,8 @@ async function showWorkspace() {
     attachment: createAttachmentMediaResolver({ command: gateway.command, withStaged: uploads.withStaged, nativeImage }),
   });
   installExternalLinks(win, { openExternal, clipboard, Menu, text: localText });
+  installHtmlPreviewNavigationGuard(win);
+  if (mainWindow === win && !win.isDestroyed()) htmlPreview.setReader(attachments.readAttachmentBytes);
   win.webContents.on('will-attach-webview', (event, preferences, params) => {
     try {
       const url = new URL(params.src);
@@ -249,7 +257,10 @@ async function showWorkspace() {
     localExec?.close(); localExec = null;
     for (const dispose of ports) dispose(); ports.clear();
     deepLinksReady = false;
-    if (mainWindow === win) mainWindow = null;
+    if (mainWindow === win) {
+      htmlPreview.clearReader();
+      mainWindow = null;
+    }
     if (isLinux && !tray && !quitting && (!connectWindow || connectWindow.isDestroyed())) app.quit();
   });
   win.webContents.on('preload-error', (_event, _file, error) => console.error('[preload]', error.message));
@@ -342,14 +353,11 @@ if (registerIntegration && (!isWindows || !app.getApplicationNameForProtocol('gr
 // Official update and account network code is never started. Renderer traffic
 // is restricted to the current Host; credentials stay in this main process.
 const restrict = target => target.webRequest.onBeforeRequest((details, callback) => {
-  try {
-    const url = new URL(details.url);
-    const isAsset = ['file:', 'data:', 'blob:', 'devtools:'].includes(url.protocol);
-    const hostOrigin = ['ws:', 'wss:'].includes(url.protocol) ? url.origin.replace(/^ws/, 'http') : url.origin;
-    callback({ cancel: !(isAsset || (config && hostOrigin === config.server)) });
-  } catch { callback({ cancel: true }); }
+  const mainWebContentsId = mainWindow && !mainWindow.isDestroyed() ? mainWindow.webContents.id : undefined;
+  callback({ cancel: shouldCancelDesktopRequest(details, { server: config?.server, mainWebContentsId }) });
 });
 restrict(session.defaultSession); app.on('session-created', restrict);
+session.defaultSession.protocol.handle(HTML_PREVIEW_SCHEME, htmlPreview.handleRequest);
 const { main: names, others } = desktopEdges(await readFile(path.join(payload, 'electron-preload/preload.cjs'), 'utf8'));
 // The desktop mount panels and Spotlight are official windows this client never opens.
 for (const [edge, methods] of others) {

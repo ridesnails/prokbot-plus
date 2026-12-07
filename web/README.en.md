@@ -72,7 +72,7 @@ The web client can open from the home screen like an app, full screen and withou
   - the browser's back button and back gesture go back one step at a time: first closing an open panel, then returning from a conversation to the Bot list, and only then leaving the page;
   - when a phone keyboard opens, the message field moves up with it instead of being covered; the iPhone notch and home indicator areas are kept clear.
 - **The Bot's computer**: conversation details show the live screen of the Bot's computer. In the large view you can operate it directly with mouse, keyboard or touch.
-- Attachments: upload files from the device (large files in chunks), download files the Bot sends, view images full screen.
+- Attachments: upload files from the device (large files in chunks), download files the Bot sends, view images full screen, preview `.html` / `.htm` attachments as static content.
 - Notifications: while the page is open, new messages from Bots you are not looking at show as browser notifications; clicking one opens that Bot. The Bot on screen does not notify again.
 - The link `<web client address>?agent=<Bot ID>` (for example `https://web.bot.example.org/web/?agent=<Bot ID>`) opens a Bot's conversation directly.
 
@@ -82,6 +82,7 @@ The web client can open from the home screen like an app, full screen and withou
 - **No Tailcat.** For access from outside, use a VPN, a tunnel or an HTTPS domain; behind an HTTPS reverse proxy the web client needs an entry of its own. The web client connects only to the Host that serves the page; to use another Host, open that Host's web client.
 - **Plain http works, but a few features need https.** Browsers allow the microphone, dictation and notifications only on https (or local `localhost`), so these are unavailable on an http address, and the Bot's computer screen shows a one-line "not encrypted" note (operation is unaffected). Always set up https for use over the internet.
 - **No notifications once the page is closed.** For background notifications, use the Android or iOS client, or set up Bark push on the admin page.
+- **HTML attachment previews show static content only.** Because of sandbox (`sandbox=""`) and CSP isolation, inline scripts do not execute, so previews render static HTML, CSS, SVG and embedded `data:` media only; for interactive pages with charts or scripts, view them in Source, download and open them in a browser, or use a Mac, Windows or Linux desktop client.
 - Browsers: recent versions of Chrome, Edge, Firefox and Safari. On iPhone and iPad every browser uses Safari's engine and behaves like Safari.
 - Settings and interface state are stored in the browser. In another browser, or after clearing site data, settings return to their defaults (conversations and Bots live on the Host and are unaffected). Clearing site data also clears the sign-in, so pair again.
 

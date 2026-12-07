@@ -12,6 +12,7 @@ import officialPreload, { methods as preloadMethods, edges as preloadEdges } fro
 import { boot as androidBoot, native, log } from './native.js';
 import { createGateway } from './gateway.js';
 import { installWebviewFrames } from './webview.js';
+import { installHtmlPreviewFrames } from './html-preview.js';
 import { installLayoutFixes, computerStageOpen, phoneBack, showConversation } from './layout.js';
 import { installAnchorFallback } from './anchor-fallback.js';
 import { grokText } from './desktop/i18n.mjs';
@@ -269,6 +270,7 @@ officialPreload(name => {
 }, preloadProcess);
 
 installWebviewFrames({ hostOrigin: server, vncOrigin: androidBoot.vncOrigin, desktopTicket: gateway.desktopTicket });
+const disposeHtmlPreview = installHtmlPreviewFrames({ readAttachmentBytes: attachments.readAttachmentBytes });
 installLayoutFixes();
 if (anchorFallback) log(`[webview] CSS anchor positioning fallback active (${navigator.userAgent.match(/Chrome\/[\d.]+/)?.[0] ?? 'unknown'})`);
 
@@ -325,7 +327,7 @@ window.__grokbotAndroid = Object.freeze({
 
 // ---- start --------------------------------------------------------------------------------
 
-addEventListener('pagehide', () => { for (const dispose of ports) dispose(); ports.clear(); gateway.close(); });
+addEventListener('pagehide', () => { disposeHtmlPreview(); for (const dispose of ports) dispose(); ports.clear(); gateway.close(); });
 // The Host lists unnamed desktop clients as Macs; report this device once per session.
 void gateway.request('/local/device', { kind: 'desktop', clientKind: androidBoot.clientKind ?? 'android', appVersion: androidBoot.appVersion }, undefined, 'PUT').catch(() => {});
 void profile.refresh().catch(() => {});

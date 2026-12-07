@@ -128,7 +128,7 @@ async function stageBridge(t) {
   t.after(() => rm(dir, { recursive: true, force: true }));
   await mkdir(join(dir, 'desktop'));
   await writeFile(join(dir, 'package.json'), '{"type":"module"}');
-  for (const name of ['bridge.js', 'native.js', 'services.js', 'gateway.js', 'layout.js', 'webview.js', 'anchor-fallback.js'])
+  for (const name of ['bridge.js', 'native.js', 'services.js', 'gateway.js', 'layout.js', 'webview.js', 'html-preview.js', 'anchor-fallback.js'])
     await copyFile(new URL(name, client), join(dir, name));
   for (const name of ['i18n.mjs', 'connectors.mjs', 'external-url.mjs', 'dictation.mjs'])
     await copyFile(new URL(name, desktop), join(dir, 'desktop', name));
@@ -153,7 +153,7 @@ test('project bridge serves a boot snapshot, RPC outcomes and a protocol-v3 coor
     window, __grokbotAndroidBoot: { settings: { theme: 'dark' }, systemLocale: 'en' },
     grokbotActivityTime: undefined, CSS: { supports: () => true },
     document: { documentElement: { nodeType: 1, classList: { add() {}, toggle() {} }, querySelectorAll: () => [] } },
-    addEventListener: events.addEventListener.bind(events), MutationObserver: class { observe() {} },
+    addEventListener: events.addEventListener.bind(events), MutationObserver: class { observe() {} disconnect() {} },
     Node: { ELEMENT_NODE: 1 }, HTMLElement: class {}, matchMedia: () => ({ matches: false, addEventListener() {} }),
     requestAnimationFrame: () => 0,
   });

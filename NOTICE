@@ -15,7 +15,7 @@ modifications below. The noncommercial conditions also apply to everything
 ProkBot Plus adds; none of it is offered under terms that allow commercial use.
 CHANGELOG.md lists the changes by release.
 
-Modifications made in ProkBot Plus (2026-11-07 to 2026-12-06)
+Modifications made in ProkBot Plus (2026-11-07 to 2026-12-07)
 --------------------------------------------------------------
 
 1. Windows x64 client (new)
@@ -43,6 +43,8 @@ Modifications made in ProkBot Plus (2026-11-07 to 2026-12-06)
      connect.css, native-provider.mjs, codex-bridge.mjs, codex-process.mjs,
      local-exec.mjs (UTF-8 command output on Windows, linux- machine ID on
      Linux) and attachments.mjs (POSIX Host image paths).
+   - html-preview.mjs: sandboxed previews of staged and Host HTML
+     attachments, restricted to the active workspace.
    - The 1.1.0 interfaces: per-edge RPC registration and window visibility
      events (main.mjs, local-services.mjs), dictation through the Host
      (dictation.mjs), search mapping (gateway.mjs) and startup defaults.
@@ -71,6 +73,8 @@ Modifications made in ProkBot Plus (2026-11-07 to 2026-12-06)
      computer view frame with fresh tickets, a phone layout after the official
      phone app, an anchor positioning fallback, compatibility functions for
      older WebView builds (compat.js) and the connection page.
+   - android/client/html-preview.js: sandboxed static previews of staged and
+     Host HTML attachments (shared with the web client).
    - android/patchers/: builds the APK from the user's own official Windows
      installer (1.1.0 by default, 0.71.2 as a fallback), signs it with
      APK Signature Scheme v2 using a key created for the user, and applies a
@@ -98,8 +102,9 @@ Modifications made in ProkBot Plus (2026-11-07 to 2026-12-06)
      the deploy.py options --web-port and --web-public-url, the web client
      address for instances from earlier releases, port conflict checks before
      update and recover, and browser tests of the new origin.
-   - android/client/: a Safari ResizeObserver shim (compat.js) and deep links
-     that wait for the Bot list (bridge.js), shared with Android.
+   - android/client/: a Safari ResizeObserver shim (compat.js), deep links
+     that wait for the Bot list (bridge.js) and sandboxed static HTML
+     attachment previews (html-preview.js), shared with Android.
 
 5. Model API formats and routing
    - New Anthropic Messages and OpenAI Responses adapters next to OpenAI Chat:
@@ -198,6 +203,18 @@ Modifications made in ProkBot Plus (2026-11-07 to 2026-12-06)
      host/runtime/host-webhooks.mjs); and rerunAutomationFromCard returns
      not_offered for webhook-triggered automations
      (host/server/client-compat-api.mjs).
+   - Admin API support for connector customInstructions: POST/PUT on
+     /admin/api/connectors and /admin/api/apps accept optional
+     customInstructions (preserving existing values when omitted, matching the
+     16,000-character string check of setMcpCustomInstructions); PATCH
+     /admin/api/apps/:id accepts instruction-only updates across remote,
+     package-imported (pluginId), and built-in connectors without closing MCP
+     sessions, probing node-stdio plugins, or bumping the runtime configuration
+     revision; built-in PUT/DELETE is rejected with 400 on legacy connector
+     routes (and bodyless DELETE no longer triggers 415); and package rebuilds
+     preserve concurrent instruction edits (host/server/connectors-store.mjs,
+     host/server/connectors.mjs, host/server/applications.mjs,
+     host/server/plugins.mjs, host/server/index.mjs).
 
 8. Linux deployment, ARM64, backup and recovery
    - host/deploy.py and host/release/: one operator entry point for checks,
@@ -642,6 +659,9 @@ Third-party components
 
 Third-party components keep their own licenses. See host/THIRD_PARTY,
 mac/THIRD_PARTY, ios/THIRD_PARTY and mac/patchers/desktop/node_modules.
+The packages bundled in mac/patchers/desktop/node_modules and the locked
+dependencies in host/server/package-lock.json are newer than upstream's where
+GitHub security advisories called for updates.
 ios/tools/hbc98/opcodes-v98.json derives its Hermes bytecode v98 opcode table
 from Meta's facebook/hermes (include/hermes/BCGen/HBC/BytecodeList.def, MIT
 License) using the JSON layout popularized by hbctool (MIT License); both

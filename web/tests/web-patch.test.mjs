@@ -48,7 +48,7 @@ test('the bundle carries the interface, the shared bridge and the browser layer,
   const build = { rendererVersion: '1.1.0', recommended: true, sourceAsarSha256: 'a'.repeat(64), builtAt: '2026-01-01T00:00:00.000Z' };
   const files = await bundleFiles({ dist: await fakeDist(t), preload: 'module.exports = {};', vncPreload: 'module.exports = {};',
     icon: Buffer.from('demo-icon'), build });
-  for (const name of ['renderer/index.html', 'renderer/assets/index-Demo.js', 'client/bridge.js', 'client/gateway.js', 'client/vnc-bridge.js',
+  for (const name of ['renderer/index.html', 'renderer/assets/index-Demo.js', 'client/bridge.js', 'client/gateway.js', 'client/vnc-bridge.js', 'client/html-preview.js',
     'client/android.css', 'client/boot-data.js', 'client/web-shell.js', 'client/web.css', 'client/desktop/workspace.css',
     'client/desktop/workspace-keys.js', 'client/official-preload.js', 'client/vnc-preload.js', 'client/icon.png', 'client/build.json'])
     assert.ok(files.has(name), name);

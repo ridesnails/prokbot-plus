@@ -207,6 +207,7 @@ Bot 做有风险的操作前，原版会问官方分类服务。这里改用你�
 - `layout.js`、`android.css` 照官方手机版排版：宽度小于 600 px 时 Bot 列表和对话是两个全屏页面，返回键从对话回到列表；对话详情、设置、市场和搜索全屏显示，其他对话框从底部弹出；600 px 以上沿用桌面排版，对话详情在 792 px 以下是全屏层。选择器同时匹配 1.1.0（`data-component`、`sand-` 类名）和 0.71.2（`.ui-dialog` 等）。
 - `anchor-fallback.js`：Chromium 125 以前不支持 CSS 锚点定位，电脑画面会缩成 0，兼容代码在布局后换算成像素。
 - `compat.js`（ES5）：补齐官方界面直接调用、但旧 WebView 没有的函数（例如 `URL.canParse`、`toSorted`、`Object.hasOwn`、`showPopover`、`moveBefore`），只补缺少的；页面起不来时（低于 Chromium 89）显示 WebView 版本和需要更新的组件，而不是白屏。
+- `html-preview.js`（网页版共用）：拦截官方界面创建的 `<iframe src="sand-html-preview://attachment/...">`，通过 `readAttachmentBytes` 读取附件字节（同时支持发送前的暂存附件和 Host 上的附件），用 `DOMParser` 清理脚本、`meta refresh`、外部链接和网络子资源（保留静态 HTML、CSS、SVG、`data:` 媒体和 `#` 页内锚点），再以 `sandbox=""`、`referrerpolicy="no-referrer"` 和严格 CSP（`default-src 'none'; script-src 'none'; style-src 'unsafe-inline'; img-src data:; media-src data:; font-src data:`）写入 `iframe.srcdoc` 进行静态沙箱预览。不改动 Host 路由，也不需要重建 Android 外壳 APK。
 
 **生成工具**（`android/patchers/patch.mjs`）：下载并校验官方 Windows 安装包，执行该版本的 Windows recipe；校验界面入口和 preload 的 SHA-256，执行 `renderer-patches.mjs` 中该版本的界面修改（放宽对话详情的宽度判断、去掉「教 Bot 做任务」和「获取手机版」入口、锚点兼容、列表显示最后活动时间）；放进外壳 APK 的 `assets/web/`，按 zipalign 规则对齐，用 v2 方案签名（`apk.mjs`）。签名密钥第一次生成时创建在 `~/.grokbot-local/android-signing.json`。`supported.json` 顶层是推荐版本，`fallback` 列出其他版本。
 
@@ -365,8 +366,8 @@ node --expose-internals windows/tools/inspect-desktop-preload.mjs <preload.cjs> 
 - 只支持清单里的固定版本，官方更新后要重新制作补丁；没有自动更新。
 - Windows：Bot 还不能控制鼠标键盘；没有代码签名；只支持 x64；Tailcat 和实时语音没有和真实 Host 联调过；1.3.0、1.4.0、1.6.0 和 1.7.0 只通过了离线的补丁回放和生成校验，还没有在 Windows 上实际运行。
 - Linux：不支持本机鼠标键盘图形控制；Ubuntu 24.04+ 启用 AppArmor userns 限制时需运行一次 `sudo …/setup-apparmor.sh` 以保留沙箱；1.7.0 x64 在虚拟显示里连测试用 Host（真实的 Host 服务加上返回演示数据的 Bot 核心）跑过配对、发消息、设置各页、连接应用、Bot 设置和资料库上传，还没有接真实的 Bot 运行环境；1.6.0、1.4.0 和 1.3.0 的 x64 版都在 Ubuntu 24.04 的容器里（Xvfb 虚拟显示）实测了生成、配对、对话、附件上传预览和多附件下载、Host 和客户端重启后恢复、设置页、资料库、连接应用与技能分享链接、需审批的本机命令，并抓包确认业务流量只到 Host（1.6.0 还接测试用语音服务和虚拟麦克风测了语音通话与听写）；上一版 1.2.3 在 WSL2 的 Ubuntu 22.04 x64（WSLg）上实测过安装卸载脚本。原生 GNOME / KDE、Wayland、Tailcat、托盘、语音、ARM64 和 Ubuntu 24.04 的 AppArmor 脚本还没实测。首次启动时 Electron 会从 Google 下载英文拼写字典（约 450 KB），这是唯一不经 Host 的连接。本机命令和 Codex 需要 1.10.0 及以后的 Host，旧 Host 不接受 `linux` 平台。
-- Android：不支持 Tailcat；排版照官方手机版，但页面内容是桌面版的（设置是「通用 / 电脑 / 更新」等标签页，Bot 的电脑从对话详情打开）；后台通知靠前台服务，部分厂商系统需要允许后台运行；语音只验证到请求送达 Host；只在模拟器上测过。
-- 网页版：只能使用 Host 上的 Bot 电脑；不支持 Tailcat；http 地址下麦克风、语音输入和通知不可用，页面关闭后没有通知；没有在真机浏览器上测试。
+- Android：不支持 Tailcat；排版照官方手机版，但页面内容是桌面版的（设置是「通用 / 电脑 / 更新」等标签页，Bot 的电脑从对话详情打开）；HTML 附件预览受限于 `srcdoc` 继承主界面 CSP 与 `sandbox=""` 隔离，仅渲染静态内容（不执行内联脚本；交互式页面可在「来源」中查看、下载后用浏览器打开，或在 Mac / Windows / Linux 桌面客户端中预览）；后台通知靠前台服务，部分厂商系统需要允许后台运行；语音只验证到请求送达 Host；只在模拟器上测过。
+- 网页版：只能使用 Host 上的 Bot 电脑；不支持 Tailcat；HTML 附件预览仅渲染静态内容（受沙箱与 CSP 隔离限制，不执行内联脚本；交互式页面可在「来源」中查看、下载后用浏览器打开，或使用桌面客户端）；http 地址下麦克风、语音输入和通知不可用，页面关闭后没有通知；没有在真机浏览器上测试。
 - 原版桌面只有 amd64。单台 ARM 机器同时运行 Host 和模拟桌面的完整部署和性能没有验证。
 - Mac：1.7.0 只通过了离线校验（在 Linux 上模拟补丁工具的版本、ASAR、Framework、preload 和 recipe 检查，并核对了 computer helper 的 Team ID 位置），签名和运行还没在 Mac 真机上验证。上一版 1.3.0 的 Apple 芯片（ARM64）与 Intel（x64）版本均已由贡献者在对应芯片的 Mac 真机上实测生成、配对、对话、连接应用与自动化详情页可用（本机图形控制和 Tailcat 尚未覆盖全部组合），需要时用 v1.19.1 的 Mac 发布包。
 - iOS 需要自备已解密的 IPA 和签名证书。贡献者在 120Hz iPhone 上用最终的 1.28.0（29649）构建实测了配对、对话、附件、首页滑动和「实时语音（实验性）」开关（包括替换后的 `TryOnSelfieGroup` 位置）；此前还在 iPad Pro 上实测过 1.27.0（29519）的升级、配对、消息与图片附件、自动审查设置和通知流。1.27.0、1.26.0、1.16.0 回退版本搭配新注入库没有在真机上逐项重测。

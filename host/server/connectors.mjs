@@ -260,6 +260,11 @@ export class Connectors {
       if (method === "GET") return this.store.public(row);
       check(role === "admin", 403, "仅管理员可以修改连接器定义");
       check(!row.pluginId, 409, 'Update this application by importing its package');
+      check(
+        !row.builtin || !["PUT", "DELETE"].includes(method),
+        400,
+        "Built-in application cannot be edited or deleted",
+      );
       if (method === "PUT") {
         const result = await this.store.save(input, row.id);
         await this.mcp.close(row.id);
@@ -348,15 +353,7 @@ export class Connectors {
       check(false, 400, "当前 Host 使用单一共享授权，不支持添加或重命名账户");
     }
     if (method === "setMcpCustomInstructions") {
-      check(
-        typeof args.instructions === "string" &&
-          args.instructions.length <= 16000,
-        400,
-        "指令长度无效",
-      );
-      await this.store.mutate(() => {
-        row.customInstructions = args.instructions;
-      });
+      await this.store.setCustomInstructions(row.id, args.instructions);
       return this.state();
     }
     if (method === "listMcpServerTools" || method === "toggleMcpToolDisabled") {

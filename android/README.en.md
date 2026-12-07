@@ -61,7 +61,7 @@ The first build creates a signing key that belongs only to you (`~/.grokbot-loca
   - The system back gesture steps back one level at a time: it closes a sheet first, then details or the large view, and finally returns to the Bot list.
   - In landscape and on tablets the wide layout shows the Bot list and the conversation side by side.
 - **The Bot's computer**: conversation details show the live screen of the Bot's computer; "Open computer" shows it large, and after "Take control" you operate it with touch and the on-screen keyboard.
-- Attachments: upload files from the phone (large files in chunks), save files the Bot sends to the phone (system save dialog), view images full screen.
+- Attachments: upload files from the phone (large files in chunks), save files the Bot sends to the phone (system save dialog), view images full screen, preview `.html` / `.htm` attachments as static content.
 - Notifications: a background service receives Host notifications, and tapping one opens that Bot; it resumes after a reboot. No Google push service is needed, and it can be turned off on the connection page.
 - Dark mode follows the system, with matching status and navigation bar colors; Chinese and English interface.
 
@@ -70,6 +70,7 @@ The first build creates a signing key that belongs only to you (`~/.grokbot-loca
 - Tailcat is not supported. For access from outside, use a VPN, a tunnel or an HTTPS domain.
 - The layout follows the official phone app, but the pages are the desktop ones: settings are split into tabs such as General, Computer and Updates, and the marketplace has the desktop categories and content. The conversation has no computer button at the top right as in the official phone app; the Bot's computer opens from the conversation details.
 - The Bot cannot run commands on the phone or operate it. "Teach a task" (recording a demonstration) is unavailable.
+- HTML attachment previews show static content only: because of sandbox (`sandbox=""`) and CSP isolation, inline scripts do not execute, so previews render static HTML, CSS, SVG and embedded `data:` media only; for interactive pages with charts or scripts, view them in Source, save and open them in a browser, or use a Mac, Windows or Linux desktop client.
 - Updated Hosts list Android separately and do not grant desktop execution privileges to newly paired phones. Older Hosts remain compatible but classify phones as desktop clients.
 - Background notifications rely on a foreground service that keeps the connection, which shows a collapsible "keeping connected" notification. Some vendor systems restrict background apps; allow this app to run in the background or turn off battery optimization for it.
 - The interface runs in the system's Android System WebView. It needs WebView 89 or later, displays fully from 111 and works best from 125:

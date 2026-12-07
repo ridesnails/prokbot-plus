@@ -62,6 +62,11 @@ export class Applications {
   }
   async update(id, input) {
     const row = this.connectors.resolve(id);
+    if (input.customInstructions !== undefined) {
+      check(Object.keys(input).length === 1, 400, 'Update customInstructions separately');
+      await this.connectors.store.setCustomInstructions(row.id, input.customInstructions);
+      return this.get(id);
+    }
     if (row.pluginId) { await this.plugins.update(id, input); return this.get(id); }
     check(typeof input.enabled === 'boolean', 400, 'Invalid application state');
     await this.connectors.mcp.close(row.id);
