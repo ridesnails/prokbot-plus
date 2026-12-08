@@ -1,7 +1,7 @@
 // Model session for the original Harness: one streamed turn per call, in the configured
 // API format. Formats share request selection, cancellation, usage and completion.
 import { randomUUID } from 'node:crypto';
-import { ModelRequestError } from './model-common.mjs';
+import { ModelRequestError, REGISTER_BUFFERED_TOOL_PROGRESS } from './model-common.mjs';
 import { isInputTokenLimitError, parseContextLimitDetailsFromError } from './model-errors.mjs';
 import { clampSupportedEffort, summaryThresholdFor } from './model-policy.mjs';
 import { contextEntryKey, persistObservedCeiling, readContextCacheSync, resolveEffectiveContext, resolveEffectiveEfforts } from './model-context-cache.mjs';
@@ -200,6 +200,10 @@ function quotaExhausted(error) {
   return /(?:api[ _-]?key|account)\s+(?:quota|credit|balance)\s+(?:is\s+)?(?:exhausted|used up|depleted|exceeded)|(?:账户|账户余额|API\s*额度|额度)\s*(?:已)?\s*(?:用完|耗尽|不足)/i.test(error?.message ?? '');
 }
 
+// Stream parts the user never sees: reasoning text and the signed or encrypted reasoning
+// that the Anthropic and Responses adapters replay on the next request.
+const HIDDEN_STREAM_PARTS = new Set(['reasoning', 'redacted-reasoning', 'reasoning-signature']);
+
 function retryableFailure(error, { controller, upstreamSignal, idleTimedOut }) {
   if (controller.signal.aborted || upstreamSignal?.aborted) return idleTimedOut();
   if (error?.name === 'TimeoutError') return true;
@@ -289,6 +293,11 @@ export function createModelSession({ baseUrl, apiKey, model, onRequestId, apiFor
       };
       const messages = this.getMessages();
       const trackModel = this.trackModel;
+      let toolProgressListener;
+      const reportToolProgress = () => {
+        if (!toolProgressListener || controller.signal.aborted) return;
+        try { toolProgressListener(); } catch { /* Observers do not control model execution. */ }
+      };
       async function* produce() {
         let notified = false;
         let recordedUsage, reportedModel = model, reportedId, selectedEffort, reportedCandidate;
@@ -383,13 +392,14 @@ export function createModelSession({ baseUrl, apiKey, model, onRequestId, apiFor
                 state: adaptations.get(adaptationKey), notifyRequest,
                 providerId: candidate.providerId,
                 onModel: value => { reportedModel = value; }, onId: value => { reportedId = value; },
-                onUsage: value => { recordedUsage = value; } });
+                onUsage: value => { recordedUsage = value; },
+                onToolProgress: () => { if (!attemptSignal.aborted) reportToolProgress(); } });
               activeIterator = iterator;
               while (true) {
                 const next = await iterator.next();
                 if (next.done) { turn = next.value; break; }
                 // Reasoning is hidden. A fallback is still safe until text or a tool call escapes.
-                if (next.value?.type !== 'reasoning') emittedVisibleOutput = true;
+                if (!HIDDEN_STREAM_PARTS.has(next.value?.type)) emittedVisibleOutput = true;
                 yield next.value;
               }
               activeIterator = undefined;
@@ -510,7 +520,13 @@ export function createModelSession({ baseUrl, apiKey, model, onRequestId, apiFor
         },
         throw: error => { cancel(error); return iterator.throw(error); },
       };
-      return { fullStream, ...Object.fromEntries(Object.entries(slots).map(([key, slot]) => [key, slot.promise])) };
+      return {
+        fullStream,
+        [REGISTER_BUFFERED_TOOL_PROGRESS](listener) {
+          toolProgressListener = typeof listener === 'function' ? listener : undefined;
+        },
+        ...Object.fromEntries(Object.entries(slots).map(([key, slot]) => [key, slot.promise])),
+      };
     }
   }
   return {

@@ -165,12 +165,39 @@ The homepage minimum and recommendation come from functional tests and real usag
 Apps on the admin page manage remote MCP services, apps with code and their bundled skills in one place. An app is a single `grokbot-app` JSON package; old plugin JSON files can be imported too.
 
 - The built-in "Write an app" provides the guide, format validation and a submit tool. After a Bot submits an app, the user adds and authorizes it under Connected apps in the client.
-- Import and export are a single JSON file with code, icon, description and skills; saved settings and credentials are never exported.
+- Remote MCP apps support metadata auto-probing on the admin page and OAuth 2.0 Dynamic Client Registration (DCR) without a pre-configured Client ID, including packages submitted via `grokbot-app` and "Build an app".
+- Import and export are a single JSON file with code, icon, description and skills; saved settings, authorization credentials and DCR registrations are never exported.
 - Code apps run as MCP processes on the execution computer, with no extra container, sharing that computer's user permissions, files and network with its other tasks.
-- OAuth supports PKCE, one-time state and refresh on expiry. Developers declare the authorization URL, token URL and scopes; users enter the Client ID/Secret and open the provider's authorization page from the client.
+- OAuth supports PKCE, one-time state and refresh on expiry. Developers declare the authorization URL, token URL and scopes (remote MCP apps using DCR can omit Client ID and those endpoints); users enter the Client ID/Secret or register via DCR, then open the provider's authorization page from the client.
 - App versions cannot be overwritten; after an upgrade you can restore the previous version.
 
 The full package format, runnable examples and OAuth examples are in [server/application-guide.md](server/application-guide.md), the same guide Bots read when they write apps.
+
+<a id="common-remote-mcp-urls"></a>
+### Common remote MCP URLs
+
+These URLs come from each provider's official documentation and are listed for convenience; the provider's documentation always takes precedence. Services such as Figma and Vercel offer dynamic registration but only accept clients they have approved, so they are not listed.
+
+| Service | Remote MCP URL | Auth |
+| --- | --- | --- |
+| Context7 | `https://mcp.context7.com/mcp` | None |
+| DeepWiki | `https://mcp.deepwiki.com/mcp` | None |
+| Cloudflare Docs | `https://docs.mcp.cloudflare.com/mcp` | None |
+| Exa | `https://mcp.exa.ai/mcp` | None |
+| Hugging Face | `https://huggingface.co/mcp` | None |
+| Notion | `https://mcp.notion.com/mcp` | OAuth 2.0 (DCR, leave Client ID blank) |
+| Linear | `https://mcp.linear.app/mcp` | OAuth 2.0 (DCR, leave Client ID blank) |
+| Stripe | `https://mcp.stripe.com` | OAuth 2.0 (DCR, leave Client ID blank) |
+| Sentry | `https://mcp.sentry.dev/mcp` | OAuth 2.0 (DCR, leave Client ID blank) |
+| Supabase | `https://mcp.supabase.com/mcp` | OAuth 2.0 (DCR, leave Client ID blank) |
+| Atlassian | `https://mcp.atlassian.com/v2/mcp` | OAuth 2.0 (DCR, leave Client ID blank; an organization admin must allow the Host's domain in Atlassian Administration) |
+| Intercom | `https://mcp.intercom.com/mcp` | OAuth 2.0 (DCR, leave Client ID blank) |
+| PayPal | `https://mcp.paypal.com/mcp` | OAuth 2.0 (DCR, leave Client ID blank) |
+| Cloudflare Observability | `https://observability.mcp.cloudflare.com/mcp` | OAuth 2.0 (DCR, leave Client ID blank) |
+| Slack | `https://mcp.slack.com/mcp` | OAuth 2.0 (no DCR; create your own Slack app and enter its Client ID and Secret) |
+| GitHub | `https://api.githubcopilot.com/mcp/` | Bearer Token (personal access token) |
+
+> **DCR redirect URI requirement**: Many OAuth authorization servers reject non-HTTPS and non-loopback `redirect_uri` values during Dynamic Client Registration (for example when opening the Host via `http://<LAN-IP>`). Configure an HTTPS `GROKBOT_PUBLIC_URL` or access the Host via `localhost` / `127.0.0.1` for DCR.
 
 ## License
 
