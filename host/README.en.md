@@ -181,14 +181,17 @@ Connected Apps in the client remains a Host-wide management view. The allowlist 
 
 ### Native `.cursor-plugin` packages (skills and subagents)
 
-Alongside `grokbot-app` JSON packages, the Host supports importing standard `.cursor-plugin` directory packages (`.cursor-plugin/plugin.json` with `skills/` and `agents/`, compatible with Cursor plugin repositories and local Git checkouts) through the admin API or CLI:
+Alongside `grokbot-app` JSON packages, the Host supports importing standard `.cursor-plugin` directory packages (`.cursor-plugin/plugin.json` with `skills/` and `agents/`, compatible with Cursor plugin repositories and local Git checkouts) through the admin page, admin API, or CLI:
 
+- **Host admin page UI**: under **Apps → Cursor plugins (.cursor-plugin)** on the admin page, you can inspect each plugin's version, short revision hash, admin enabled/disabled and client-removed state, skill counts (distinguishing visible and hidden skills), subagent count and install path; expand collapsible skill lists (with `Hidden` badges) and subagent lists (with `Background` / `Read-only` badges); toggle admin enablement, re-add to clients, restore the previous version, resync, or delete plugins; and import from a local directory picker or JSON package with a preview confirmation dialog (automatically skipping `.git`, `node_modules`, and `.DS_Store`).
+- **Whole-package cards in clients**: admin-enabled `.cursor-plugin` packages appear as whole-package cards (0 MCP connectors + bundled skills) in desktop, web, and iOS clients under **Connected Apps → Manage Plugins & Skills → Installed**, without scattering into **Private skills** or entering any MCP server runtime paths; client uninstall/add toggles a separate `installed` state without altering the admin `enabled` switch, and only `enabled && installed` packages are materialized.
 - **Import a local directory or Git checkout via CLI** (stored in `host-data`, keeping current and previous versions per plugin for `--restore previous` rollback):
 
   ```sh
   node tools/host-admin.mjs cursor-plugin-install --dir /path/to/my-cursor-plugin
   node tools/host-admin.mjs cursor-plugin-list
   node tools/host-admin.mjs cursor-plugin-update --id my-plugin --enabled false
+  node tools/host-admin.mjs cursor-plugin-update --id my-plugin --installed true   # re-add a package removed in a client
   node tools/host-admin.mjs cursor-plugin-update --id my-plugin --restore previous
   node tools/host-admin.mjs cursor-plugin-remove --id my-plugin
   ```
